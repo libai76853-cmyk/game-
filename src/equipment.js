@@ -139,7 +139,15 @@ export function ensureGear(p) {
   p.bag ??= []
   p.summit ??= 0
   p.firstBlade ??= false
-  p.minted ??= 0
+  if (p.minted === undefined) {
+    // v0.3 的装备没有编号也没有词条。补上编号，穿戴和上锁才认得它们。
+    p.minted = 0
+    for (const item of [...p.outfit, ...p.bag])
+      if (item) {
+        item.id = ++p.minted
+        item.a ??= []
+      }
+  }
   return p
 }
 

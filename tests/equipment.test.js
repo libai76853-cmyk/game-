@@ -155,3 +155,46 @@ test('a reroll changes only the chosen affix, costs stones and gold, and opens a
   assert.equal(transact(p, 'reroll', 2 * 4 + 3 + 100), undefined)
   assert.equal(transact(p, 'constructor', 0), undefined)
 })
+test('a v0.3 save keeps its level and gear, and its items can be worn and locked by hand', () => {
+  const p = {
+    name: '旧档',
+    level: 25,
+    xp: 0,
+    gold: 5000,
+    ore: 300,
+    gems: 3000,
+    gear: [20, 20, 20],
+    outfit: [{ slot: 0, level: 20, tier: 2 }, null, { slot: 2, level: 18, tier: 1 }],
+    bag: [
+      { slot: 1, level: 22, tier: 3 },
+      { slot: 0, level: 9, tier: 0 },
+    ],
+    kills: 400,
+    bosses: 30,
+    claims: 12,
+    premium: true,
+    bonus: 0,
+    free: 4,
+    paid: 4,
+    best: 60,
+    last: 0,
+    summit: 22,
+    firstBlade: true,
+  }
+  assert.ok(stats(p).power > 0)
+  assert.equal(p.level, 25)
+  assert.deepEqual(p.gear, [20, 20, 20, 0, 0, 0])
+  assert.deepEqual(
+    [...p.outfit, ...p.bag].filter(Boolean).map((item) => item.id),
+    [1, 2, 3, 4],
+  )
+  assert.equal(p.minted, 4)
+  assert.match(transact(p, 'wear', 4, 0), /已穿戴并上锁/)
+  assert.equal(p.outfit[0].id, 4)
+  assert.match(transact(p, 'lock', 3, 0), /已上锁/)
+  transact(p, 'grow', 0, 0)
+  assert.equal(p.outfit[0].id, 4)
+  assert.equal(p.outfit[1].id, 3)
+  // 新掉落的装备接着旧编号往下排。
+  assert.equal(mint(p, 0, 1, 10).id, 5)
+})

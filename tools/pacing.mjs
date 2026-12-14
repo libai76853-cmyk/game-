@@ -3,6 +3,7 @@
 //   node tools/pacing.mjs             第一次上线 + 两种玩家各 90 天，约半分钟
 //   node tools/pacing.mjs --days 30   只看前 30 天
 //   node tools/pacing.mjs --runs 5    每项多跑几次取平均（默认 2）
+//   node tools/pacing.mjs --sources   再打印最后一天的攻击和生命各来自哪里
 //
 // 机器人只会四件事：开自动战斗、每 20 秒按一次「一键养成」、按固定策略花星钻、
 // （可选）完美闪避。它不走位、不手动放技能，所以结果是「几乎不操作」的下限。
@@ -13,7 +14,8 @@ import { World, profile, stats, transact, away } from '../src/world.js'
 import { trialReward, blessLeft } from '../src/progression.js'
 import { inMeteor } from '../src/sovereign.js'
 import { DAY, perks, stock, offers } from '../src/economy.js'
-import { petLevel, activePet } from '../src/companions.js'
+import { petLevel, activePet, companionBonus } from '../src/companions.js'
+import { gearBonus, resonance } from '../src/equipment.js'
 
 const DT = 0.05 // 与服务端一致：每秒 20 次
 const GROW_EVERY = 20
@@ -22,6 +24,7 @@ const arg = (name, fallback) => {
   return at > 0 ? Number(process.argv[at + 1]) : fallback
 }
 const RUNS = arg('runs', 2)
+const SOURCES = process.argv.includes('--sources')
 const DAYS = arg('days', 90)
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
 const repeat = (fn) => Array.from({ length: RUNS }, fn)
@@ -142,6 +145,54 @@ const personas = [
 ]
 const marks = [1, 2, 3, 5, 7, 14, 21, 30, 45, 60, 90, 120, 180]
 
+// 攻击和生命各来自哪里。做法是逐项拿掉再算一遍：只留强化、只留装备本体、去掉词条、去掉套装……
+function sources(p) {
+  const none = p.outfit.map(() => null)
+  const zero = p.gear.map(() => 0)
+  const bare = p.outfit.map((item) => item && { ...item, a: [], set: undefined })
+  const plain = p.outfit.map((item) => item && { ...item, set: undefined })
+  const minus = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] - b[k]]))
+  const forge = gearBonus({ ...p, outfit: none })
+  const echo = 0.03 * resonance(p)
+  const body = gearBonus({ ...p, gear: zero }, bare)
+  const affix = minus(gearBonus({ ...p, gear: zero }, plain), body)
+  const set = minus(
+    gearBonus({ ...p, gear: zero }, p.outfit),
+    gearBonus({ ...p, gear: zero }, plain),
+  )
+  const pet = companionBonus({ ...p, mount: 0, wing: 0 })
+  const mount = minus(companionBonus({ ...p, wing: 0 }), pet)
+  const wing = minus(companionBonus({ ...p, mount: 0 }), pet)
+  const parts = [
+    ['等级', { atk: 35 + 6 * p.level, hp: 600 + 80 * p.level }],
+    ['强化', { ...forge, atkPct: 0, hpPct: 0 }],
+    ['共鸣', { atkPct: echo, hpPct: echo }],
+    ['装备本体', body],
+    ['词条', affix],
+    ['套装', set],
+    ['宠物', pet],
+    ['坐骑', mount],
+    ['翅膀', wing],
+  ]
+  const line = (flat, pct, crit) =>
+    parts
+      .map(([name, b]) => {
+        const bits = []
+        if (b[flat]) bits.push('+' + Math.round(b[flat]))
+        if (b[pct]) bits.push('+' + (b[pct] * 100).toFixed(1) + '%')
+        if (crit && b.crit) bits.push('暴击 +' + (b.crit * 100).toFixed(1) + '%')
+        if (crit && b.mult) bits.push('暴伤 +' + (b.mult * 100).toFixed(0) + '%')
+        return bits.length ? name + ' ' + bits.join(' ') : ''
+      })
+      .filter(Boolean)
+      .join(' · ')
+  const s = stats(p)
+  return [
+    `攻击 ${s.atk}：${line('atk', 'atkPct', true)}`,
+    `生命 ${s.max}：${line('hp', 'hpPct', false)}`,
+  ]
+}
+
 function journey(persona) {
   const rows = new Map()
   for (let run = 0; run < RUNS; run++) {
@@ -171,6 +222,7 @@ function journey(persona) {
         ore: p.ore,
       })
     }
+    if (SOURCES && !run) rows.sources = sources(p)
   }
   return rows
 }
@@ -211,7 +263,8 @@ function report() {
     console.log(
       '天数 | 等级 | 战力 | 攻击 | 生命 | 暴击 | 王座 | 圣坛波 | 强化 | 宠/骑/翼 | 特权 | 上线分钟 | 击杀/分 | 圣坛死亡 | 当日星钻 | 结余星钻 | 结余金币 | 结余锻晶',
     )
-    for (const [d, rs] of journey(persona)) {
+    const rows = journey(persona)
+    for (const [d, rs] of rows) {
       const f = (key, digits) => avg(rs, key, digits)
       console.log(
         [
@@ -236,6 +289,8 @@ function report() {
         ].join(' | '),
       )
     }
+    if (rows.sources)
+      console.log(`第 ${DAYS} 天的属性来源（第一次运行）\n    ` + rows.sources.join('\n    '))
   }
 }
 
