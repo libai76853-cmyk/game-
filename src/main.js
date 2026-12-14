@@ -1,5 +1,6 @@
 import { claimButton, armory, lootLabel } from './gear-ui.js'
-import { rewards, forgePlan, bulkActions } from './progression.js'
+import { pages } from './growth-ui.js'
+import { rewards, forgePlan, bulkActions, actions } from './progression.js'
 import { equipmentPlan } from './equipment.js'
 import { modes, validMode } from './trials.js'
 import { storage } from './storage.js'
@@ -168,6 +169,12 @@ function panel(key) {
   const wallet = p
     ? `<div class="wallet">${icon('coin')} ${num(p.gold)} 金币 ${icon('gem')} ${num(p.ore)} 锻晶 ${icon('sun')} ${num(p.gems)} 星钻</div>`
     : ''
+  // 养成面板（装备、伙伴、日常、契约、商店、特权）由 growth-ui.js 提供。
+  // 下面同名的旧分支只在它没有接管时才会走到。
+  if (pages[key]) {
+    const locked = frame.mode === 1 || !!frame.trial?.result
+    return show(key, pages[key].title, pages[key].html(p, { wallet, btn, locked, now: frame.now }))
+  }
   if (key === 'journey') {
     if (repeating) repeatHunts(false)
     const records = [
@@ -220,7 +227,7 @@ function panel(key) {
       `<div class="outcome"><div>${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <strong>${modes[frame.mode].name}　${summary}${record ? ' · 新纪录' : ''}</strong>
       ${frame.trial.drop ? '<div class="spoils">' + lootLabel(frame.trial.drop) + '</div>' : ''}
-      <p>${win ? '通关奖励　锻晶 +' + ore + '　星钻 +' + gems + '　已入账' : tip}</p>
+      <p>${win ? (frame.trial.result.text ?? '通关奖励　锻晶 +' + ore + '　星钻 +' + gems) + '　已入账' : tip}</p>
       <div class="bottom ${chain ? 'hunt-actions' : ''}">${btn('journey', '选择秘境')}${btn('grow', '一键养成', 0, !(equipmentPlan(p).upgrades || rewards(p).count || forgePlan(p).count))}${again}${chain}</div>
       <p>${repeating ? '连战将在倒计时后自动进入下一层，战败即停，不消耗养成资源。' : '一键养成会领取奖励、自动换装，再用金币和锻晶强化。'}</p></div>`,
     )
@@ -545,7 +552,7 @@ function receive(data) {
     }
   if (
     dialog &&
-    ['quest', 'forge', 'shop', 'pass', 'result'].includes(dialog) &&
+    (pages[dialog] || ['quest', 'forge', 'shop', 'pass', 'result'].includes(dialog)) &&
     JSON.stringify({ ...last?.p, last: 0 }) !== JSON.stringify({ ...p, last: 0 })
   )
     panel(dialog)
@@ -651,6 +658,7 @@ document.addEventListener('click', async (e) => {
     i = Number(btn.dataset.i) || 0
   audio.sound(-1)
   if (bulkActions.includes(go)) return send({ t: go, i: 0 })
+  if (actions.includes(go) && !pages[go]) return send({ t: go, i })
   switch (go) {
     case 'enter':
       return enter()

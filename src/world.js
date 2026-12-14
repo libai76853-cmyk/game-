@@ -1,5 +1,5 @@
-import { stats, xpGoal, transact, bulkActions } from './progression.js'
-import { ensureGear, rollLoot } from './equipment.js'
+import { stats, transact, bulkActions, settle } from './progression.js'
+import { ensureGear } from './equipment.js'
 import { summon, inMeteor, hurt, meteors } from './sovereign.js'
 import { startTrial, gather, besiege, finish } from './trials.js'
 // Deterministic clock in seconds. Only input intents cross the trust boundary.
@@ -259,27 +259,10 @@ export class World {
   reward(b, now) {
     for (const a of this.players.values()) {
       if (!a.active) continue
-      const p = a.p,
-        k = (b.boss ? 5 : 1) * (p.bonus > now ? 2 : 1)
-      p.kills++
-      if (b.boss) {
-        p.bosses++
-        p.gems += 8
-      }
-      const gold = (25 + this.wave * 3) * k,
-        xp = 18 * k,
-        ore = b.boss ? 5 : 1
-      p.gold += gold
-      p.ore += ore
-      p.xp += xp
-      let level = false
-      while (p.xp >= xpGoal(p.level)) {
-        p.xp -= xpGoal(p.level)
-        p.level++
-        level = true
-      }
+      const p = a.p
+      // 金币、经验、锻晶、升级、掉落都由 progression.js 的 settle 结算，这里只管回血和事件。
+      const { gold, xp, ore, level, drop } = settle(a, b, this, now)
       if (!a.dead) a.hp = Math.min(stats(p).max, a.hp + (level ? stats(p).max : 40))
-      const drop = rollLoot(p, b.boss, b.sovereign ? this.trial.floor : 0)
       if (b.sovereign) this.trial.drop = drop.item
       this.events.push({
         type: 'loot',

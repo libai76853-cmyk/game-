@@ -83,7 +83,7 @@ test('capacity, invalid and forged actions', () => {
   for (let i = 2; i <= cap; i++) assert.ok(w.add(i, profile('p')))
   assert.equal(w.add(100, profile('extra')), undefined)
   const before = structuredClone(p)
-  for (let i of [-1, 0.1, '0', {}, [], null, Infinity, 5])
+  for (let i of [-1, 0.1, '0', {}, [], null, Infinity, 99])
     for (let t of ['buy', 'forge', 'pass', 'claim']) act(t, i)
   assert.deepEqual(p, before)
 })
@@ -91,22 +91,27 @@ test('gold, ore, premium, rewards and upgrades are accounted for once', () => {
   const p = profile('test'),
     power = stats(p).power
   transact(p, 'forge', 0, 0)
-  assert.equal(p.gold, 750)
+  assert.equal(p.gold, 789)
   assert.equal(p.ore, 10)
   assert.ok(stats(p).power > power)
-  p.kills = 5
-  p.bosses = 1
+  p.kills = 10
+  p.act = 80
+  p.gems = 600
   for (let i = 0; i < 2; i++) {
     transact(p, 'claim', 0, 0)
     transact(p, 'buy', 3, 0)
     transact(p, 'pass', 1, 0)
     transact(p, 'pass', 0, 0)
   }
-  assert.equal(p.gems, 27)
+  assert.equal(p.gems, 600 + 20 - 480 + 12)
   assert.equal(p.ore, 22)
-  assert.equal(p.gold, 1250)
+  assert.equal(p.gold, 789 + 200 + 2000)
+  assert.equal(p.bank.crest, 5)
+  assert.equal(p.vip, 480)
   transact(p, 'buy', 2, 0)
-  assert.equal(p.bonus, 0)
+  transact(p, 'buy', 2, 0)
+  assert.equal(p.gems, 92)
+  assert.equal(p.daily.extra, 600)
 })
 test('offline income is capped, nonnegative and cannot be redeemed twice', () => {
   const p = profile('test')

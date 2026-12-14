@@ -1,25 +1,34 @@
 // 节奏探针：不开浏览器，直接用 src/ 里的战斗模拟回答「一个角色多快会走到哪里」。
 //
-//   node tools/pacing.mjs            每项 8 次取平均，约一分钟
-//   node tools/pacing.mjs --runs 20  更稳的平均值
+//   node tools/pacing.mjs             第一次上线 + 两种玩家各 90 天，约半分钟
+//   node tools/pacing.mjs --days 30   只看前 30 天
+//   node tools/pacing.mjs --runs 5    每项多跑几次取平均（默认 2）
 //
-// 机器人只会三件事：开自动战斗、每 20 秒按一次「一键养成」、（可选）完美闪避。
-// 它不走位、不手动放技能，所以结果是「几乎不操作」的下限，不是高手的上限。
-// 战斗里有随机数（暴击、掉落），每次运行的数字会有小幅波动。
+// 机器人只会四件事：开自动战斗、每 20 秒按一次「一键养成」、按固定策略花星钻、
+// （可选）完美闪避。它不走位、不手动放技能，所以结果是「几乎不操作」的下限。
+// 翡翠林海是纯操作的小游戏，和数值无关，探针不模拟，直接按设定的星数结算。
+// 战斗里有随机数（暴击、掉落、词条），每次运行的数字会有小幅波动。
 
-import { World, profile, stats } from '../src/world.js'
+import { World, profile, stats, transact, away } from '../src/world.js'
+import { trialReward, blessLeft } from '../src/progression.js'
 import { inMeteor } from '../src/sovereign.js'
+import { DAY, perks, stock, offers } from '../src/economy.js'
+import { petLevel, activePet } from '../src/companions.js'
 
 const DT = 0.05 // 与服务端一致：每秒 20 次
 const GROW_EVERY = 20
-const at = process.argv.indexOf('--runs')
-const RUNS = at > 0 ? Number(process.argv[at + 1]) : 8
+const arg = (name, fallback) => {
+  const at = process.argv.indexOf('--' + name)
+  return at > 0 ? Number(process.argv[at + 1]) : fallback
+}
+const RUNS = arg('runs', 2)
+const DAYS = arg('days', 90)
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
 const repeat = (fn) => Array.from({ length: RUNS }, fn)
 const avg = (rows, key, digits = 0) => mean(rows.map((r) => Number(r[key]))).toFixed(digits)
 
-// 蚀月圣坛挂机 seconds 秒。grow = false 时从不养成。
-export function altar(p, seconds, { grow = true, t0 = 0 } = {}) {
+// 蚀月圣坛挂机。seconds 是最长时间；untilBlessed 为真时神佑时间用完就停。
+export function altar(p, seconds, { grow = true, t0 = 0, untilBlessed = false } = {}) {
   const world = new World(0)
   const a = world.add('bot', p)
   world.input(a, { t: 'auto' }, t0)
@@ -28,7 +37,7 @@ export function altar(p, seconds, { grow = true, t0 = 0 } = {}) {
   let wasDead = 0
   let next = t0 + GROW_EVERY
   const kills = p.kills
-  while (t < t0 + seconds) {
+  while (t < t0 + seconds && !(untilBlessed && !blessLeft(p))) {
     world.tick(DT, t)
     t += DT
     world.events.length = 0
@@ -62,18 +71,15 @@ export function throne(p, skilled, t0 = 0) {
 }
 
 // 连续讨伐直到失败，每层之间按一次「一键养成」。
-export function climb(p, skilled, limit = 1000) {
-  let t = 0
-  let seconds = 0
-  for (let i = 0; i < limit; i++) {
-    const lobby = new World(0)
-    lobby.input(lobby.add('bot', p), { t: 'grow' }, t)
+export function climb(p, skilled, t0 = 0) {
+  let t = t0
+  for (;;) {
+    transact(p, 'grow', 0, t)
     const r = throne(p, skilled, t)
-    seconds += r.t - t
     t = r.t
     if (!r.win) break
   }
-  return { summit: p.summit, minutes: seconds / 60 }
+  return { summit: p.summit, t, minutes: (t - t0) / 60 }
 }
 
 // 熔火要塞打一局，自动战斗。
@@ -87,60 +93,150 @@ export function fortress(p, t0 = 0) {
     t += DT
     world.events.length = 0
   }
-  return { ...world.trial.result, seconds: t - t0 }
+  return { ...world.trial.result, t, seconds: t - t0 }
 }
 
-function report() {
+// 花星钻的固定策略：先买契约，时间多的玩家再买神佑时间，剩下的轮流买四种养成材料。
+// 始终留 100 星钻不花。
+function spend(p, t, persona) {
+  const buy = (i) => stock(p, i) > 0 && p.gems - offers[i].cost >= 100 && !!transact(p, 'buy', i, t)
+  if (!p.premium) buy(3)
+  if (persona.extra) while (buy(2));
+  for (let round = 0; round < 3; round++) for (const i of [5, 6, 7, 4]) buy(i)
+}
+
+// 一个玩家的一天：上线领离线收益 → 秘境 → 王座扫荡和讨伐 → 圣坛打完神佑时间 → 下线。
+export function playDay(p, d, persona) {
+  const t0 = d * DAY + 12 * 3600
+  let t = t0
+  const gems = p.gems
+  away(p, t)
+  transact(p, 'grow', 0, t)
+  spend(p, t, persona)
+  for (let i = 0; i < perks(p).runs; i++) {
+    p.last = t
+    trialReward(p, 1, true, persona.forest)
+    t += 30
+  }
+  for (let i = 0; i < perks(p).runs; i++) {
+    p.last = t
+    t = fortress(p, t).t
+  }
+  transact(p, 'sweep', 0, t)
+  p.last = t
+  t = climb(p, persona.skilled, t).t
+  const start = t
+  const kills = p.kills
+  const fight = altar(p, 3600, { t0: t, untilBlessed: true })
+  t = fight.t
+  const pace = ((p.kills - kills) / (t - start)) * 60
+  if (persona.extra) t = altar(p, persona.extra * 60, { t0: t }).t
+  transact(p, 'grow', 0, t)
+  p.last = t
+  return { minutes: (t - t0) / 60, pace, deaths: fight.deaths, earned: p.gems - gems }
+}
+
+const personas = [
+  { name: '轻度：每天只打完神佑时间，纯自动，林海 2 星', extra: 0, skilled: false, forest: 2 },
+  { name: '重度：每天再多挂 90 分钟，会完美闪避，林海 3 星', extra: 90, skilled: true, forest: 3 },
+]
+const marks = [1, 2, 3, 5, 7, 14, 21, 30, 45, 60, 90, 120, 180]
+
+function journey(persona) {
+  const rows = new Map()
+  for (let run = 0; run < RUNS; run++) {
+    const p = profile('bot')
+    for (let d = 1; d <= DAYS; d++) {
+      const today = playDay(p, d, persona)
+      if (!marks.includes(d) && d !== DAYS) continue
+      const s = stats(p)
+      const on = activePet(p)
+      if (!rows.has(d)) rows.set(d, [])
+      rows.get(d).push({
+        ...today,
+        level: p.level,
+        power: s.power,
+        atk: s.atk,
+        max: s.max,
+        crit: s.crit * 100,
+        summit: p.summit,
+        wave: p.best,
+        forge: Math.min(...p.gear),
+        pet: on < 0 ? 0 : petLevel(p, on),
+        mount: p.mount,
+        wing: p.wing,
+        vip: perks(p).level,
+        gems: p.gems,
+        gold: p.gold,
+        ore: p.ore,
+      })
+    }
+  }
+  return rows
+}
+
+function firstSession() {
   const rows = []
   const row = (question, answer) => rows.push([question, answer])
-
-  for (const grow of [false, true]) {
-    const rs = repeat(() => {
-      const p = profile('bot')
-      const r = altar(p, 600, { grow })
-      return { ...r, gems: p.gems, power: stats(p).power }
-    })
-    row(
-      `圣坛挂机 10 分钟，${grow ? '每 20 秒一键养成' : '从不养成'}`,
-      `第 ${avg(rs, 'wave')} 波 · Lv.${avg(rs, 'level')} · 死 ${avg(rs, 'deaths', 1)} 次 · 战力 ${avg(rs, 'power')} · 星钻 ${avg(rs, 'gems')}`,
-    )
-  }
-
-  const maxed = repeat(() => {
+  const rs = repeat(() => {
     const p = profile('bot')
-    let t = 0
-    while (Math.min(...p.gear) < 20 && t < 7200) t = altar(p, 30, { t0: t }).t
-    return { minutes: t / 60 }
+    const r = altar(p, 3600, { untilBlessed: true })
+    return { ...r, minutes: r.t / 60, power: stats(p).power, forge: Math.min(...p.gear) }
   })
-  row('三件装备全部强化到 +20', `${avg(maxed, 'minutes', 1)} 分钟`)
-
-  for (const warm of [0, 3]) {
-    const rs = repeat(() => {
-      const p = profile('bot')
-      if (warm) altar(p, warm * 60)
-      return fortress(p, warm * 60)
-    })
-    const perMinute = (mean(rs.map((r) => r.gems)) / mean(rs.map((r) => r.seconds))) * 60
-    row(
-      `熔火要塞自动战斗，${warm ? `先挂机 ${warm} 分钟` : '新角色'}`,
-      `${avg(rs, 'stars', 1)} 星 · ${avg(rs, 'seconds')} 秒一局 · 每分钟 ${perMinute.toFixed(0)} 星钻`,
-    )
-  }
-
-  for (const warm of [0, 3, 10]) {
+  row(
+    '新角色在圣坛打完第一天的神佑时间',
+    `${avg(rs, 'minutes', 1)} 分钟 · Lv.${avg(rs, 'level')} · 第 ${avg(rs, 'wave')} 波 · 死 ${avg(rs, 'deaths', 1)} 次 · 战力 ${avg(rs, 'power')} · 强化 +${avg(rs, 'forge')}`,
+  )
+  for (const warm of [0, 5, 20]) {
     const cells = [false, true].map((skilled) => {
       const rs = repeat(() => {
         const p = profile('bot')
         if (warm) altar(p, warm * 60)
-        return climb(p, skilled)
+        return climb(p, skilled, warm * 60)
       })
-      return `${skilled ? '加完美闪避' : '纯自动'} ${avg(rs, 'summit')} 层（${avg(rs, 'minutes', 1)} 分钟）`
+      return `${skilled ? '加完美闪避' : '纯自动'} ${avg(rs, 'summit')} 层`
     })
-    row(`连续讨伐，${warm ? `先挂机 ${warm} 分钟` : '新角色'}`, cells.join(' · '))
+    row(`连续讨伐，${warm ? `先在圣坛挂机 ${warm} 分钟` : '新角色直接去'}`, cells.join(' · '))
   }
+  const rf = repeat(() => fortress(profile('bot')))
+  row('熔火要塞，新角色自动战斗', `${avg(rf, 'stars', 1)} 星 · ${avg(rf, 'seconds')} 秒一局`)
+  return rows
+}
 
-  console.log(`每项 ${RUNS} 次取平均\n`)
-  for (const [question, answer] of rows) console.log(`${question}\n    ${answer}`)
+function report() {
+  console.log(`每项 ${RUNS} 次取平均\n\n== 第一次上线 ==`)
+  for (const [question, answer] of firstSession()) console.log(`${question}\n    ${answer}`)
+  for (const persona of personas) {
+    console.log(`\n== ${persona.name} ==`)
+    console.log(
+      '天数 | 等级 | 战力 | 攻击 | 生命 | 暴击 | 王座 | 圣坛波 | 强化 | 宠/骑/翼 | 特权 | 上线分钟 | 击杀/分 | 圣坛死亡 | 当日星钻 | 结余星钻 | 结余金币 | 结余锻晶',
+    )
+    for (const [d, rs] of journey(persona)) {
+      const f = (key, digits) => avg(rs, key, digits)
+      console.log(
+        [
+          `第 ${d} 天`,
+          'Lv.' + f('level'),
+          f('power'),
+          f('atk'),
+          f('max'),
+          f('crit') + '%',
+          f('summit') + ' 层',
+          f('wave'),
+          '+' + f('forge'),
+          `${f('pet')}/${f('mount')}/${f('wing')}`,
+          f('vip'),
+          f('minutes'),
+          f('pace'),
+          f('deaths'),
+          f('earned'),
+          f('gems'),
+          f('gold'),
+          f('ore'),
+        ].join(' | '),
+      )
+    }
+  }
 }
 
 if (import.meta.url === new URL(process.argv[1], 'file:').href) report()

@@ -1,4 +1,5 @@
 import { huntTime } from './sovereign.js'
+import { trialReward } from './progression.js'
 export const modes = [
   {
     name: '蚀月圣坛',
@@ -60,11 +61,9 @@ export function finish(world, win) {
     trial.zones = []
     if (win) p.summit = trial.floor
   }
-  const ore = win ? stars * (hunt ? 4 : race ? 3 : 2) : 0,
-    gems = win ? (race ? stars : stars * 4) : 0
-  p.ore += ore
-  p.gems += gems
-  trial.result = { win, stars, record, score, ore, gems }
+  // 通关奖励和每日次数由 progression.js 的 trialReward 结算。text 是给结算界面显示的一行字。
+  const { ore, gems, text } = trialReward(p, world.mode, win, stars, trial.floor)
+  trial.result = { win, stars, record, score, ore, gems, text }
   a.held = false
   a.moving = false
   a.auto = false
