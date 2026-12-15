@@ -5,25 +5,25 @@ export const modes = [
     name: '蚀月圣坛',
     tag: '无尽讨伐',
     goal: '击败魔军，每三波迎战领主',
-    prize: '经验 · 金币 · 契约',
+    prize: '经验 · 金币 · 装备',
   },
   {
     name: '翡翠林海',
     tag: '限时寻晶',
     goal: '30 秒内收集 8 颗灵晶，避开紫色陷阱',
-    prize: '竞速纪录 · 锻晶',
+    prize: '驭印 · 锻晶 · 星钻',
   },
   {
     name: '熔火要塞',
     tag: '核心防守',
     goal: '拦下三波入侵者，守住中央圣核',
-    prize: '守护评级 · 星钻',
+    prize: '灵魄 · 锻晶 · 星钻',
   },
   {
     name: '陨星王座',
     tag: '首领爬塔',
     goal: '45 秒内击败陨星君王，闪避陨石',
-    prize: '必掉史诗以上 · 每五层传说',
+    prize: '光羽 · 史诗以上装备',
   },
 ]
 export const validMode = (i) => Number.isInteger(i) && i >= 0 && i < modes.length

@@ -1754,3 +1754,94 @@ h2:after {
     justify-content: center;
   }
 }
+
+/* Daily bonus and growth shortcuts */
+.quick {
+  gap: 0.87em;
+}
+#grace {
+  position: absolute;
+  left: var(--e);
+  top: calc(var(--t) + 5.46em);
+  height: 2.2em;
+  padding: 0 1.3em 0 0.55em;
+  background: linear-gradient(95deg, #101a34ed, #0c1023af 85%, transparent);
+  border-left: 2px solid currentColor;
+  gap: 0.4em;
+  color: var(--gold);
+  font-size: 1em;
+  font-weight: 600;
+}
+#grace[data-state='dusk'] {
+  color: #b0d7ff;
+}
+#grace[data-state='spent'] {
+  color: #c4becf;
+}
+#income {
+  font-size: 0.93em;
+  padding-left: 0.5em;
+  border-left: 1px solid #ffe8c160;
+  font-variant-numeric: tabular-nums;
+}
+#quest {
+  top: calc(var(--t) + 7.85em);
+  padding-block: 0.34em;
+}
+#journey {
+  top: calc(var(--t) + 11.35em);
+}
+#hunt,
+#repeat {
+  top: calc(var(--t) + 14.27em);
+}
+@media (max-aspect-ratio: 11/10) {
+  .quick {
+    width: 45vw;
+    gap: 0;
+    justify-content: space-between;
+  }
+  .quick button {
+    font-size: min(0.9em, 2.65vw);
+    min-width: 15%;
+    min-height: 4em;
+  }
+  .quick b {
+    font-size: 1.03em;
+  }
+  #grace {
+    top: calc(var(--t) + 5.58em);
+  }
+  #quest {
+    top: calc(var(--t) + 8.24em);
+  }
+  #radar {
+    top: calc(var(--t) + 14.7em);
+  }
+  #notice {
+    top: calc(var(--t) + 15.9em);
+  }
+}
+@media (max-height: 380px) and (orientation: landscape) {
+  #grace {
+    height: 2em;
+  }
+  #quest {
+    top: calc(var(--t) + 7.5em);
+  }
+  #journey {
+    top: calc(var(--t) + 10.95em);
+  }
+  #hunt,
+  #repeat {
+    top: calc(var(--t) + 13.7em);
+  }
+  #radar {
+    width: 5.3em;
+  }
+  #joystick {
+    bottom: 5%;
+    width: 7.25em;
+    height: 7.25em;
+  }
+}

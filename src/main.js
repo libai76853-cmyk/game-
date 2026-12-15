@@ -1,4 +1,8 @@
-import { claimButton, armory, lootLabel } from './gear-ui.js'
+import { blessing } from './blessing.js'
+import { profileStream } from './sync.js'
+import { touch } from './economy.js'
+import { nurturePlan } from './companions.js'
+import { lootLabel } from './gear-ui.js'
 import { pages } from './growth-ui.js'
 import { rewards, forgePlan, bulkActions, actions } from './progression.js'
 import { equipmentPlan } from './equipment.js'
@@ -15,8 +19,6 @@ import {
   profile,
   away,
   stats,
-  offers,
-  tierReward,
   mission,
   xpGoal,
   cap,
@@ -170,7 +172,6 @@ function panel(key) {
     ? `<div class="wallet">${icon('coin')} ${num(p.gold)} 金币 ${icon('gem')} ${num(p.ore)} 锻晶 ${icon('sun')} ${num(p.gems)} 星钻</div>`
     : ''
   // 养成面板（装备、伙伴、日常、契约、商店、特权）由 growth-ui.js 提供。
-  // 下面同名的旧分支只在它没有接管时才会走到。
   if (pages[key]) {
     const locked = frame.mode === 1 || !!frame.trial?.result
     return show(key, pages[key].title, pages[key].html(p, { wallet, btn, locked, now: frame.now }))
@@ -199,7 +200,7 @@ function panel(key) {
     )
   }
   if (key === 'result') {
-    const { win, stars, score, record, gems, ore } = frame.trial.result
+    const { win, stars, score, record, text } = frame.trial.result
     const race = frame.mode === 1,
       hunt = frame.mode === 3
     const summary = hunt
@@ -227,9 +228,9 @@ function panel(key) {
       `<div class="outcome"><div>${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <strong>${modes[frame.mode].name}　${summary}${record ? ' · 新纪录' : ''}</strong>
       ${frame.trial.drop ? '<div class="spoils">' + lootLabel(frame.trial.drop) + '</div>' : ''}
-      <p>${win ? (frame.trial.result.text ?? '通关奖励　锻晶 +' + ore + '　星钻 +' + gems) + '　已入账' : tip}</p>
-      <div class="bottom ${chain ? 'hunt-actions' : ''}">${btn('journey', '选择秘境')}${btn('grow', '一键养成', 0, !(equipmentPlan(p).upgrades || rewards(p).count || forgePlan(p).count))}${again}${chain}</div>
-      <p>${repeating ? '连战将在倒计时后自动进入下一层，战败即停，不消耗养成资源。' : '一键养成会领取奖励、自动换装，再用金币和锻晶强化。'}</p></div>`,
+      <p>${win ? text : tip}</p>
+      <div class="bottom ${chain ? 'hunt-actions' : ''}">${btn('journey', '选择秘境')}${btn('grow', '一键养成', 0, !(equipmentPlan(p).upgrades || rewards(p).count || forgePlan(p).count || nurturePlan(p).count))}${again}${chain}</div>
+      <p>${repeating ? '连战将在倒计时后自动进入下一层，战败即停，不消耗养成资源。' : '一键养成会领奖、换装，并消耗金币和材料强化装备、培养伙伴。'}</p></div>`,
     )
   }
   if (key === 'realms') {
@@ -255,13 +256,13 @@ function panel(key) {
     show(
       key,
       '永夜公告',
-      `<h3>陨星王座 · 首领讨伐</h3><p>点击一键讨伐直接自动挑战。连续讨伐会在胜利后自动进下一层，手动移动或战败即停。每层必掉史诗或传说装备，每五层必出传说。生命降至一半后，君王会召来五重陨石。</p><h3>第一幕 · 蚀月圣坛</h3><p>日蚀笼罩了晨星之城。穿过云海，守住最后一座圣坛，每三波迎战一次蚀月领主。</p><h3>启程赠礼</h3><p>初始角色自带 120 星钻、850 金币与 12 锻晶。神临能量已满，首次出战即可化身神使。</p><h3>联机与存档</h3><p>联机版分区最多 12 人同场。联机角色自动保存在服务器，本地冒险有独立存档。清除站点数据会失去访问权限。离线可积累最多 8 小时的金币和锻晶。</p>`,
+      `<h3>陨星王座 · 首领讨伐</h3><p>点击一键讨伐直接自动挑战。连续讨伐会在胜利后自动进下一层，手动移动或战败即停。每层至少掉落史诗装备，每五层保底传说，从第 50 层起每 25 层保底神话。生命降至一半后，君王会召来五重陨石。</p><h3>神佑与伙伴</h3><p>每日基础神佑 20 分钟，之后两小时余晖收益为两成。北京时间 05:00 刷新。角色 12 级结识幼狼，25 级起可培养坐骑，30 级起可培养翅膀。</p><h3>第一幕 · 蚀月圣坛</h3><p>日蚀笼罩了晨星之城。穿过云海，守住最后一座圣坛，每三波迎战一次蚀月领主。</p><h3>启程赠礼</h3><p>初始角色自带 120 星钻、850 金币与 12 锻晶。神临能量已满，首次出战即可化身神使。</p><h3>联机与存档</h3><p>联机版分区最多 12 人同场。联机角色自动保存在服务器，本地冒险有独立存档。清除站点数据会失去访问权限。离线收益初始上限 8 小时，随星辉特权增长。</p>`,
     )
   if (key === 'guide')
     show(
       key,
       '操作指南',
-      `<h3>移动与战斗</h3><p>左侧摇杆或 WASD 移动，拖动画面转动视角。长按连斩（J）自动追击，第四击可横扫周围。红圈命中前 0.32 秒内闪避（空格）可刷新突袭，2.5 秒内下一击增伤 80%。</p><h3>神临连招</h3><p>霜刃突袭（K）施加 4 秒霜印。自己或队友接星陨（L）碎冰，额外造成 80% 伤害并打断蓄力。命中积累神能，蓄满后释放神临（R），12 秒内伤害提升 85%。</p><h3>成长与挂机</h3><p>点击自动战斗（F）可持续迎敌，手动移动即可接管。一键领取会收齐悬赏与已解锁契约奖励。一键穿戴自动比较同部位装备，一键强化优先提升等级最低的部位。点击头像可查看背包、分解备用装备。</p><h3>陨星王座</h3><p>一键讨伐会自动出战。也可从秘境挑战进入，移动或出招后开始计时。45 秒内击败君王，倒下即挑战失败。联机时打开面板不会暂停战斗。</p>`,
+      `<h3>移动与战斗</h3><p>左侧摇杆或 WASD 移动，拖动画面转动视角。长按连斩（J）自动追击，第四击可横扫周围。红圈命中前 0.32 秒内闪避（空格）可刷新突袭，2.5 秒内下一击增伤 80%。</p><h3>神临连招</h3><p>霜刃突袭（K）施加 4 秒霜印。自己或队友接星陨（L）碎冰，额外造成 80% 伤害并打断蓄力。命中积累神能，蓄满后释放神临（R），12 秒内伤害提升 85%。</p><h3>成长与挂机</h3><p>点击自动战斗（F）可持续迎敌，手动移动即可接管。点击日常查看神佑时间与任务。一键领取会收齐悬赏、活跃宝箱和已解锁契约奖励。一键穿戴自动比较同部位装备，一键强化优先提升等级最低的部位。点击头像查看六个装备部位、词条和套装。林海产驭印，要塞产灵魄，王座产光羽。</p><h3>陨星王座</h3><p>一键讨伐会自动出战。也可从秘境挑战进入，移动或出招后开始计时。45 秒内击败君王，倒下即挑战失败。联机时打开面板不会暂停战斗。</p>`,
     )
   if (key === 'settings') {
     show(
@@ -291,22 +292,6 @@ function panel(key) {
         (p ? '<div class="bottom">' + btn('exit', '返回标题') + '</div>' : ''),
     )
   }
-  if (key === 'quest') {
-    const m = mission(p)
-    show(
-      key,
-      '圣坛悬赏',
-      wallet +
-        claimButton(p, btn) +
-        row(
-          'sword',
-          '累计击败 ' + m.target + ' 名敌人（' + p.kills + ' / ' + m.target + '）',
-          '金币 × ' + m.gold + '　星钻 × ' + m.gem,
-          btn('claim', '领取', 0, p.kills < m.target),
-        ) +
-        '<p>每击败 5 个目标，可领取一次奖励。同场参战的玩家共享击杀进度。</p>',
-    )
-  }
   if (key === 'party') {
     const list = frame.players
       .map((a) =>
@@ -334,59 +319,6 @@ function panel(key) {
         list,
     )
   }
-  if (key === 'forge')
-    show(key, '装备与锻造', armory(p, wallet, btn, frame.mode === 1 || !!frame.trial?.result))
-  if (key === 'shop')
-    show(
-      key,
-      '星辉商店',
-      wallet +
-        offers
-          .map((o, i) => {
-            const owned = i === 3 && p.premium
-            return row(
-              o.icon,
-              o.name,
-              o.desc,
-              btn('buy', owned ? '已拥有' : o.cost + ' 星钻', i, owned),
-            )
-          })
-          .join('') +
-        '<p>星钻来自悬赏与首领掉落。所有兑换仅消耗游戏内资源。' +
-        (p.bonus > frame.now
-          ? '祝福剩余 ' + Math.ceil((p.bonus - frame.now) / 60) + ' 分钟。'
-          : '') +
-        '</p>',
-    )
-  if (key === 'pass') {
-    show(
-      key,
-      '神谕契约',
-      wallet +
-        claimButton(p, btn) +
-        '<p>每击败一次领主解锁一阶。累计讨伐 ' +
-        p.bosses +
-        ' 次，最高十阶。</p>' +
-        [0, 1]
-          .map((i) => {
-            const t = (i ? p.paid : p.free) + 1,
-              r = tierReward(t)
-            return row(
-              i ? 'crown' : 'coin',
-              (i ? '进阶' : '普通') + '奖励 · ' + (t > 10 ? '已完成' : '第 ' + t + ' 阶'),
-              t > 10
-                ? '已全部领取'
-                : i
-                  ? '锻晶 × ' + r.ore + '　星钻 × ' + r.gems
-                  : '金币 × ' + r.gold,
-              i && !p.premium
-                ? btn('shop', '去解锁')
-                : btn('passClaim', '领取', i, t > 10 || t > p.bosses),
-            )
-          })
-          .join(''),
-    )
-  }
 }
 
 function receive(data) {
@@ -405,6 +337,8 @@ function receive(data) {
     return
   }
   const last = frame
+  if (!data.p) data.p = last.p
+  const changed = last?.p !== data.p
   frame = data
   self = data.players.find((a) => a.id === me)
   if (!last) {
@@ -443,15 +377,21 @@ function receive(data) {
   $('health').textContent = self.hp + ' / ' + s.max
   $('mp').style.width = (self.form ? (self.form / 12) * 100 : self.mp) + '%'
   $('xp').style.width = (p.xp / xpGoal(p.level)) * 100 + '%'
-  const pending = rewards(p).count
-  const upgrades = equipmentPlan(p).upgrades
-  const ranks = forgePlan(p).count
-  for (const [i, n] of [pending, upgrades, ranks].entries()) {
-    const button = $('instant').children[i]
-    button.disabled = !n
-    button.dataset.count = n
+  if (changed) {
+    const grace = blessing(p)
+    $('grace').dataset.state = grace.state
+    $('grace').title = grace.detail
+    $('income').textContent = grace.text
+    const pending = rewards(p).count
+    const upgrades = equipmentPlan(p).upgrades
+    const ranks = forgePlan(p).count
+    for (const [i, n] of [pending, upgrades, ranks].entries()) {
+      const button = $('instant').children[i]
+      button.disabled = !n
+      button.dataset.count = n
+    }
+    $('hunt').title = '陨星王座 · 第 ' + (p.summit + 1) + ' 层 · 自动挑战'
   }
-  $('hunt').title = '陨星王座 · 第 ' + (p.summit + 1) + ' 层 · 自动挑战'
   const boss = data.mobs.find((enemy) => enemy.boss)
   $('stage').classList.toggle('boss-bar', !!boss)
   if (mode === 3) {
@@ -550,27 +490,30 @@ function receive(data) {
       }
       if (!trial?.result && e.type === 'loot' && e.level) toast('等级提升 · Lv.' + p.level)
     }
-  if (
-    dialog &&
-    (pages[dialog] || ['quest', 'forge', 'shop', 'pass', 'result'].includes(dialog)) &&
-    JSON.stringify({ ...last?.p, last: 0 }) !== JSON.stringify({ ...p, last: 0 })
-  )
-    panel(dialog)
+  if (dialog && (pages[dialog] || dialog === 'result') && changed) panel(dialog)
 }
 function local() {
   if (!standalone) toast('联机不可用，已进入独立的本地存档', 3700)
   const save = storage.get('localHero')
   const p = save ? JSON.parse(save) : profile('独行者')
   const now = () => Math.floor(Date.now() / 1000)
+  const changed = profileStream()
   let lastKills = -1
   offline = new World()
   offline.add(1, p)
   receive({ welcome: 1, income: away(p, now()) })
   interval = setInterval(() => {
-    offline.tick(0.05, now())
-    offline.tick(0.05, now())
+    const time = Date.now() / 1000
+    touch(p, time)
+    offline.tick(0.05, time - 0.05)
+    offline.tick(0.05, time)
     const state = offline.snapshot()
-    receive({ ...state, trial: structuredClone(state.trial), p: structuredClone(p), now: now() })
+    receive({
+      ...state,
+      trial: structuredClone(state.trial),
+      p: structuredClone(changed(p)),
+      now: now(),
+    })
     if (
       p.last !== now() ||
       p.kills !== lastKills ||
@@ -635,7 +578,7 @@ async function enter() {
   const timeout = setTimeout(() => {
     if (socket === ws && !me) ws.close()
   }, 5000)
-  ws.onopen = () => send({ t: 'join', token, realm })
+  ws.onopen = () => send({ t: 'join', token, realm, compact: true })
   ws.onmessage = (e) => {
     clearTimeout(timeout)
     receive(JSON.parse(e.data))
@@ -715,8 +658,6 @@ document.addEventListener('click', async (e) => {
       close()
       break
     case 'auto':
-    case 'claim':
-    case 'buy':
     case 'forgeItem':
     case 'passClaim':
       send({ t: { forgeItem: 'forge', passClaim: 'pass' }[go] || go, i })

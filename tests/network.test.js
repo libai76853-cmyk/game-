@@ -23,10 +23,10 @@ test(
     assert.ok(port)
     const address = '127.0.0.1:' + port
     const populations = async () => await (await fetch('http://' + address + '/api/realms')).json()
-    function connect(token, realm = 0) {
+    function connect(token, realm = 0, compact = false) {
       const ws = new WebSocket('ws://' + address + '/game')
       peers.add(ws)
-      ws.on('open', () => ws.send(JSON.stringify({ t: 'join', token, realm })))
+      ws.on('open', () => ws.send(JSON.stringify({ t: 'join', token, realm, compact })))
       ws.on('close', () => peers.delete(ws))
       return ws
     }
@@ -38,6 +38,19 @@ test(
       }
       throw Error('Disconnected before observation')
     }
+    const compact = connect(randomUUID(), 1, true)
+    const initial = await match(compact, () => true)
+    assert.ok(initial.p)
+    assert.equal((await match(compact, () => true)).p, undefined)
+    compact.send(JSON.stringify({ t: 'forgeAll' }))
+    const update = await match(compact, (f) => !!f.p)
+    assert.ok(update.p.gear[0] > 0)
+    assert.equal((await match(compact, () => true)).p, undefined)
+    compact.send(JSON.stringify({ t: 'travel', i: 1 }))
+    const switched = await match(compact, (f) => f.mode === 1)
+    assert.deepEqual(switched.p.gear, update.p.gear)
+    compact.close()
+    await once(compact, 'close')
     const key = randomUUID()
     const a = connect(key),
       b = connect(randomUUID()),

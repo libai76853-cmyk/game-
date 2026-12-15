@@ -1,3 +1,5 @@
+import { profileStream } from './src/sync.js'
+import { touch } from './src/economy.js'
 import { validMode } from './src/trials.js'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -74,7 +76,7 @@ function save(client) {
   write.run(client.token, JSON.stringify(p))
 }
 function detach(c) {
-  c.world.players.delete(c.hero.id)
+  c.world.remove(c.hero.id)
   if (!c.world.mode && !c.world.players.size) worlds[c.realm] = new World()
 }
 function leave(c) {
@@ -114,6 +116,8 @@ ws.on('connection', (c) => {
         !worlds[msg.realm]
       )
         return c.close(1008)
+      c.compact = msg.compact === true
+      c.changed = profileStream()
       c.realm = msg.realm
       c.world = worlds[msg.realm]
       c.token = createHash('sha256').update(msg.token).digest('hex')
@@ -137,6 +141,7 @@ ws.on('connection', (c) => {
         detach(c)
         c.world = msg.i ? new World(msg.i) : worlds[c.realm]
         c.hero = c.world.add(c.hero.id, c.hero.p, msg.auto)
+        c.changed = profileStream()
         return
       }
       const note = c.world.input(c.hero, msg, now())
@@ -152,14 +157,18 @@ setInterval(() => {
   step++
   for (const w of new Set(Array.from(active.values(), (c) => c.world))) {
     if (!w.players.size) continue
-    w.tick(0.05, now())
+    const time = Date.now() / 1000
+    if (step % 20 === 0) for (const hero of w.players.values()) touch(hero.p, time)
+    w.tick(0.05, time)
     if (step % 2) continue
     const frame = w.snapshot()
     for (const c of active.values()) {
       if (c.world !== w) continue
       if (frame.events.some((e) => e.type === 'finish' || (e.id === c.hero.id && e.drop))) save(c)
-      if (c.readyState === 1 && c.bufferedAmount < 65536)
-        c.send(JSON.stringify({ ...frame, p: c.hero.p, now: now() }))
+      // Don't advance the cache when skipping a frame under backpressure.
+      if (c.readyState !== 1 || c.bufferedAmount >= 65536) continue
+      const p = c.compact ? c.changed(c.hero.p) : c.hero.p
+      c.send(JSON.stringify({ ...frame, p, now: now() }))
     }
   }
   if (step % 200 === 0) for (const c of active.values()) save(c)

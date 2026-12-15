@@ -1,3 +1,5 @@
+import { look } from './companions.js'
+import { altarBudget, altarDamage, cooldowns, skillRules } from './combat.js'
 import { stats, transact, bulkActions, settle } from './progression.js'
 import { ensureGear } from './equipment.js'
 import { summon, inMeteor, hurt, meteors } from './sovereign.js'
@@ -6,7 +8,7 @@ import { startTrial, gather, besiege, finish } from './trials.js'
 export const realms = ['晨星圣域', '月影王座', '暮光之城']
 export const calls = ['集火领主！', '注意躲避红圈！', '一起释放神临！', '干得漂亮！']
 export const skills = ['连斩', '霜刃突袭', '星陨', '神临', '闪避']
-export const cooldowns = [0.38, 4, 8, 18, 2]
+export { cooldowns }
 export * from './progression.js'
 export { slots } from './equipment.js'
 export const cap = 12
@@ -126,10 +128,10 @@ export class World {
     const boss = this.wave % 3 === 0,
       n = boss ? 1 : 3 + (this.wave % 3)
     this.mobs = []
-    const factor = (1 + 0.21 * (this.wave - 1)) * (1 + 0.35 * (this.players.size - 1))
+    this.budget = altarBudget([...this.players.values()], this.wave)
     for (let i = 0; i < n; i++) {
       const x = i % 2 ? (i + 1) * 1.65 : -i * 1.65
-      const max = Math.round((boss ? 1450 : 185) * factor)
+      const max = Math.round((boss ? 95 : 14) * this.budget)
       this.mobs.push({
         id: ++serial,
         x,
@@ -149,12 +151,29 @@ export class World {
       })
     }
   }
+  remove(id) {
+    this.players.delete(id)
+    if (!this.mode && this.players.size) this.limitRemainingWave()
+  }
+  limitRemainingWave() {
+    // A stronger teammate leaving must not strand the remaining players. New
+    // arrivals never heal enemies or increase difficulty halfway through a wave.
+    const budget = altarBudget([...this.players.values()], this.wave)
+    if (budget >= this.budget) return
+    for (const m of this.mobs) {
+      const max = Math.max(1, Math.round((m.max * budget) / this.budget))
+      m.hp = Math.ceil((m.hp * max) / m.max)
+      m.max = max
+    }
+    this.budget = budget
+  }
   input(a, msg, now) {
     if (!a || !msg) return
     // Result screens may manage loot, but cannot restart combat or pay out twice.
     if (bulkActions.includes(msg.t)) return this.manage(a, msg, now)
     if (this.trial?.result) return
     if (this.mode === 1 && msg.t !== 'move' && !(msg.t === 'skill' && msg.i === 4)) return
+    const wasActive = a.active
     const i = msg.i
     if (msg.t === 'signal' && Number.isInteger(i) && calls[i] && !a.signal) {
       a.signal = 3
@@ -192,18 +211,22 @@ export class World {
         }
         move(a, moving ? a.dx : -Math.sin(a.yaw), moving ? a.dz : -Math.cos(a.yaw), 3.8)
         a.immune = 0.48
-        a.cd[4] = 2
+        a.cd[4] = skillRules(stats(a.p).mods).dodge
         a.queued = null
         this.events.push({ type: 'cast', id: a.id, i, x: a.x, z: a.z })
       } else if (i < 4 && a.cd[i] < 0.3 && (i !== 3 || a.mp >= 100)) {
         if (i || a.queued === null) a.queued = i
       }
     } else return this.manage(a, msg, now)
+    if (!this.mode && a.active && !wasActive) this.limitRemainingWave()
   }
   manage(a, msg, now) {
     const old = stats(a.p).max
     const message = transact(a.p, msg.t, msg.i, now)
-    if (!a.dead) a.hp += stats(a.p).max - old
+    if (!a.dead) {
+      const max = stats(a.p).max
+      a.hp = Math.max(1, Math.min(max, a.hp + max - old))
+    }
     return message
   }
   cast(a, i, m, now) {
@@ -215,9 +238,11 @@ export class World {
     if (i === 1) towards(a, m, Math.max(0, distance(a, m) - 1))
     else towards(a, m, 0)
     const s = stats(a.p)
+    const rules = skillRules(s.mods)
     a.queued = null
     a.step = i === 0 ? (a.step % 4) + 1 : 0
-    a.cd[i] = cooldowns[i] * (i === 0 && a.form ? 0.68 : 1)
+    a.cd[i] =
+      i === 1 ? rules.dash : i === 2 ? rules.star : cooldowns[i] * (i === 0 && a.form ? 0.68 : 1)
     a.wind = i === 0 ? 0.22 : 0.35
     const x = i === 2 ? m.x : a.x,
       z = i === 2 ? m.z : a.z
@@ -231,7 +256,7 @@ export class World {
       const crit = Math.random() < s.crit
       // Frost belongs to the target. A teammate can detonate it too.
       const shatter = i === 2 && b.frost > 0
-      if (i === 1) b.frost = 4
+      if (i === 1) b.frost = rules.frost
       if (shatter) {
         b.frost = 0
         b.wind = 0
@@ -240,7 +265,8 @@ export class World {
       const dmg = Math.round(
         s.atk *
           (a.counter ? 1.8 : 1) *
-          (shatter ? 1.8 : 1) *
+          (shatter ? rules.shatter : 1) *
+          (i === 0 && a.step === 4 ? rules.finisher : 1) *
           [0.94 + a.step ** 2 * 0.085, 2.9, 4.3, 3.5][i] *
           (crit ? s.mult : 1) *
           (a.form ? 1.85 : 1) *
@@ -262,7 +288,10 @@ export class World {
       const p = a.p
       // 金币、经验、锻晶、升级、掉落都由 progression.js 的 settle 结算，这里只管回血和事件。
       const { gold, xp, ore, level, drop } = settle(a, b, this, now)
-      if (!a.dead) a.hp = Math.min(stats(p).max, a.hp + (level ? stats(p).max : 40))
+      if (!a.dead) {
+        const max = stats(p).max
+        a.hp = level ? max : Math.min(max, a.hp + Math.round(0.06 * max))
+      }
       if (b.sovereign) this.trial.drop = drop.item
       this.events.push({
         type: 'loot',
@@ -355,9 +384,7 @@ export class World {
           this.events.push({ type: 'burst', x: m.tx, z: m.tz, r: m.r })
           for (const b of targets) {
             if (b.immune || b.hp <= 0 || Math.hypot(b.x - m.tx, b.z - m.tz) > m.r) continue
-            const dmg = m.sovereign
-              ? 95 + this.trial.floor * 22
-              : Math.round((m.boss ? 175 : 38) * (1 + 0.12 * this.wave))
+            const dmg = m.sovereign ? 95 + this.trial.floor * 22 : altarDamage(b, m)
             hurt(this, b, dmg)
             if (m.sovereign && b.dead) return finish(this, false)
           }
@@ -385,6 +412,7 @@ export class World {
       id: a.id,
       name: a.p.name,
       level: a.p.level,
+      look: look(a.p),
       tiers: a.p.outfit.map((item) => item?.tier ?? -1),
       x: a.x,
       z: a.z,
