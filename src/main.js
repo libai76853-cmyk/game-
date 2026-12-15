@@ -1,3 +1,12 @@
+import { chapters, chapterDone } from './story.js'
+import { corridorMode, corridorProgress, weeklyLimit, roomCount } from './corridor.js'
+import {
+  corridorIntro,
+  corridorResult,
+  prophecyChoices,
+  prophecySummary,
+  roomTrack,
+} from './corridor-ui.js'
 import { blessing } from './blessing.js'
 import { profileStream } from './sync.js'
 import { touch } from './economy.js'
@@ -11,18 +20,7 @@ import { storage } from './storage.js'
 import { icon } from './icons.js'
 import * as audio from './audio.js'
 import { inputs } from './input.js'
-import {
-  calls,
-  realms,
-  World,
-  skills,
-  profile,
-  away,
-  stats,
-  mission,
-  xpGoal,
-  cap,
-} from './world.js'
+import { calls, realms, World, skills, profile, away, stats, xpGoal, cap } from './world.js'
 const standalone = !!import.meta.env.SINGLE_PLAYER
 const $ = (s) => document.getElementById(s)
 let realm = Number(storage.get('realm')) || 0,
@@ -125,8 +123,11 @@ function send(msg) {
   else if (offline) {
     if (msg.t === 'travel' && validMode(msg.i)) {
       const p = offline.players.get(1).p
-      offline = new World(msg.i)
-      offline.add(1, p, msg.auto)
+      if (msg.i === corridorMode && offline.mode === corridorMode && !offline.trial.result) return
+      const next = new World(msg.i)
+      if (!next.add(1, p, msg.auto, Date.now() / 1000)) return toast('本周回廊挑战次数已用完')
+      offline = next
+      storage.set('localHero', JSON.stringify(p))
       return
     }
     const note = offline.input(offline.players.get(1), msg, Date.now() / 1000)
@@ -143,6 +144,8 @@ const controls = inputs(
   () => !!frame && !dialog,
 )
 function close() {
+  if (frame?.trial?.offers && dialog !== 'prophecy') return panel('prophecy')
+  if (dialog === 'prophecy' && frame?.trial?.offers) return
   if (dialog === 'result') repeatHunts(false)
   dialog = ''
   $('overlay').hidden = true
@@ -164,6 +167,24 @@ const row = (key, name, info, action) =>
   `<div class="row">${icon(key)}<div><strong>${name}</strong><small>${info}</small></div>${action}</div>`
 function panel(key) {
   const p = frame?.p
+  if (frame?.mode === corridorMode && pages[key])
+    return toast('回廊内使用统一属性，离开后可继续养成')
+  if (key === 'corridor') return show(key, '神谕回廊', corridorIntro(p, btn))
+  if (key === 'prophecy' && frame?.trial?.offers)
+    return show(key, '选择预言', prophecyChoices(frame.trial))
+  if (key === 'omens' && frame?.mode === corridorMode)
+    return show(key, '本局预言', prophecySummary(frame.trial))
+  if (key === 'retreat')
+    return show(
+      key,
+      '离开神谕回廊',
+      '<div class="outcome"><p>已通过 ' +
+        frame.trial.cleared +
+        ' 间，成绩已保存。离开将结束本次挑战，次数不返还。</p><div class="bottom">' +
+        btn('close', '继续挑战') +
+        btn('leaveCorridor', '返回圣坛') +
+        '</div></div>',
+    )
   if ((frame?.mode === 1 || frame?.trial?.result) && ['shop', 'pass'].includes(key)) {
     toast('返回蚀月圣坛后可继续养成')
     return
@@ -179,14 +200,22 @@ function panel(key) {
   if (key === 'journey') {
     if (repeating) repeatHunts(false)
     const records = [
-      '最高第 ' + p.best + ' 波',
+      '圣坛进度 · ' + num(p.best) + ' 波',
       p.race ? '最佳 ' + p.race + ' 秒' : '收集刷新闪避',
       p.guard ? '最佳耐久 ' + p.guard + '%' : '优先拦截疾行兽',
       '第 ' + (p.summit + 1) + ' 层 · 单次生命',
+      '本周最佳 ' +
+        corridorProgress(p).best +
+        ' 间 · 余 ' +
+        (weeklyLimit - corridorProgress(p).runs) +
+        ' 次',
     ]
     const list = modes
       .map(
-        (m, i) => `<button class="route route${i}" data-go="travel" data-i="${i}">
+        (
+          m,
+          i,
+        ) => `<button class="route route${i}" data-go="${i === corridorMode ? 'corridor' : 'travel'}" data-i="${i}">
      <em>${i ? '单人' : '常驻'} · ${m.tag}</em>
      <div><strong>${m.name}</strong>
      <small>${m.goal}</small><span>${m.prize}</span><b>${records[i]}</b></div>
@@ -200,6 +229,12 @@ function panel(key) {
     )
   }
   if (key === 'result') {
+    if (frame.mode === corridorMode)
+      return show(
+        key,
+        frame.trial.result.win ? '神谕回廊 · 通关' : '回廊试炼结束',
+        corridorResult(frame.trial, p, btn),
+      )
     const { win, stars, score, record, text } = frame.trial.result
     const race = frame.mode === 1,
       hunt = frame.mode === 3
@@ -227,7 +262,7 @@ function panel(key) {
       win ? '挑战成功' : '挑战未完成',
       `<div class="outcome"><div>${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <strong>${modes[frame.mode].name}　${summary}${record ? ' · 新纪录' : ''}</strong>
-      ${frame.trial.drop ? '<div class="spoils">' + lootLabel(frame.trial.drop) + '</div>' : ''}
+      ${frame.trial.drop ? '<div class="spoils">' + lootLabel(frame.trial.drop) + (equipmentPlan(p).upgrades ? btn('equipAll', '一键穿戴') : '') + '</div>' : ''}
       <p>${win ? text : tip}</p>
       <div class="bottom ${chain ? 'hunt-actions' : ''}">${btn('journey', '选择秘境')}${btn('grow', '一键养成', 0, !(equipmentPlan(p).upgrades || rewards(p).count || forgePlan(p).count || nurturePlan(p).count))}${again}${chain}</div>
       <p>${repeating ? '连战将在倒计时后自动进入下一层，战败即停，不消耗养成资源。' : '一键养成会领奖、换装，并消耗金币和材料强化装备、培养伙伴。'}</p></div>`,
@@ -256,13 +291,13 @@ function panel(key) {
     show(
       key,
       '永夜公告',
-      `<h3>陨星王座 · 首领讨伐</h3><p>点击一键讨伐直接自动挑战。连续讨伐会在胜利后自动进下一层，手动移动或战败即停。每层至少掉落史诗装备，每五层保底传说，从第 50 层起每 25 层保底神话。生命降至一半后，君王会召来五重陨石。</p><h3>神佑与伙伴</h3><p>每日基础神佑 20 分钟，之后两小时余晖收益为两成。北京时间 05:00 刷新。角色 12 级结识幼狼，25 级起可培养坐骑，30 级起可培养翅膀。</p><h3>第一幕 · 蚀月圣坛</h3><p>日蚀笼罩了晨星之城。穿过云海，守住最后一座圣坛，每三波迎战一次蚀月领主。</p><h3>启程赠礼</h3><p>初始角色自带 120 星钻、850 金币与 12 锻晶。神临能量已满，首次出战即可化身神使。</p><h3>联机与存档</h3><p>联机版分区最多 12 人同场。联机角色自动保存在服务器，本地冒险有独立存档。清除站点数据会失去访问权限。离线收益初始上限 8 小时，随星辉特权增长。</p>`,
+      `<h3>神谕回廊 · 周常试炼</h3><p>从秘境挑战进入，统一属性闯十二间，每两间选择一条预言。每周三次，保留本周最好成绩。本轮试玩暂不发放奖励。</p><h3>陨星王座 · 首领讨伐</h3><p>点击一键讨伐直接自动挑战。连续讨伐会在胜利后自动进下一层，手动移动或战败即停。每层至少掉落史诗装备，每五层保底传说，从第 50 层起每 25 层保底神话。生命降至一半后，君王会召来五重陨石。</p><h3>神佑与伙伴</h3><p>每日基础神佑 20 分钟，之后两小时余晖收益为两成。北京时间 05:00 刷新。角色 12 级结识幼狼，25 级起可培养坐骑，30 级起可培养翅膀。</p><h3>第一幕 · 蚀月圣坛</h3><p>日蚀笼罩了晨星之城。穿过云海，守住最后一座圣坛，每三波迎战一次蚀月领主。</p><h3>启程赠礼</h3><p>初始角色自带 120 星钻、850 金币与 12 锻晶。神临能量已满，首次出战即可化身神使。</p><h3>联机与存档</h3><p>联机版分区最多 12 人同场。联机角色自动保存在服务器，本地冒险有独立存档。清除站点数据会失去访问权限。离线收益初始上限 8 小时，随星辉特权增长。</p>`,
     )
   if (key === 'guide')
     show(
       key,
       '操作指南',
-      `<h3>移动与战斗</h3><p>左侧摇杆或 WASD 移动，拖动画面转动视角。长按连斩（J）自动追击，第四击可横扫周围。红圈命中前 0.32 秒内闪避（空格）可刷新突袭，2.5 秒内下一击增伤 80%。</p><h3>神临连招</h3><p>霜刃突袭（K）施加 4 秒霜印。自己或队友接星陨（L）碎冰，额外造成 80% 伤害并打断蓄力。命中积累神能，蓄满后释放神临（R），12 秒内伤害提升 85%。</p><h3>成长与挂机</h3><p>点击自动战斗（F）可持续迎敌，手动移动即可接管。点击日常查看神佑时间与任务。一键领取会收齐悬赏、活跃宝箱和已解锁契约奖励。一键穿戴自动比较同部位装备，一键强化优先提升等级最低的部位。点击头像查看六个装备部位、词条和套装。林海产驭印，要塞产灵魄，王座产光羽。</p><h3>陨星王座</h3><p>一键讨伐会自动出战。也可从秘境挑战进入，移动或出招后开始计时。45 秒内击败君王，倒下即挑战失败。联机时打开面板不会暂停战斗。</p>`,
+      `<h3>移动与战斗</h3><p>左侧摇杆或 WASD 移动，拖动画面转动视角。长按连斩（J）自动追击，第四击可横扫周围。红圈命中前 0.32 秒内闪避（空格）可刷新突袭，2.5 秒内下一击增伤 80%。</p><h3>神临连招</h3><p>霜刃突袭（K）施加 4 秒霜印。自己或队友接星陨（L）碎冰，额外造成 80% 伤害并打断蓄力。命中积累神能，蓄满后释放神临（R），12 秒内伤害提升 85%。</p><h3>成长与挂机</h3><p>点击自动战斗（F）可持续迎敌，手动移动即可接管。点击日常查看神佑、七日礼物和周常，点击左侧章节查看主线。铭刻和强化保留在部位上，换装后继续生效。一键领取会收齐悬赏、活跃宝箱和已解锁契约奖励。一键穿戴自动比较同部位装备，一键强化优先提升等级最低的部位。点击头像查看六个装备部位、词条和套装。林海产驭印，要塞产灵魄，王座产光羽。</p><h3>陨星王座</h3><p>一键讨伐会自动出战。也可从秘境挑战进入，移动或出招后开始计时。45 秒内击败君王，倒下即挑战失败。联机时打开面板不会暂停战斗。</p>`,
     )
   if (key === 'settings') {
     show(
@@ -354,11 +389,24 @@ function receive(data) {
   if (last?.mode !== mode) {
     $('drop').hidden = true
     $('game').dataset.mode = mode
-    $('stage').dataset.go = mode ? 'journey' : 'party'
-    $('quest').dataset.go = mode ? 'journey' : 'quest'
+    $('stage').dataset.go = mode === corridorMode ? 'omens' : mode ? 'journey' : 'party'
+    $('quest').dataset.go = mode === corridorMode ? 'omens' : mode ? 'journey' : 'story'
+    $('journey').dataset.go = 'journey'
+    $('journeyLabel').textContent = '秘境挑战'
     $('radar').hidden = mode !== 1 && mode !== 2
-    $('stage').setAttribute('aria-label', mode ? '秘境挑战' : '战场小队')
+    $('stage').setAttribute(
+      'aria-label',
+      mode === corridorMode ? '本局预言' : mode ? '秘境挑战' : '战场小队',
+    )
   }
+  if (mode === corridorMode) {
+    if (trial.offers && !last?.trial?.offers) panel('prophecy')
+    if (!trial.offers && dialog === 'prophecy') close()
+    if (last?.mode !== mode || !!last?.trial?.result !== !!trial.result) {
+      $('journey').dataset.go = trial.result ? 'journey' : 'retreat'
+      $('journeyLabel').textContent = trial.result ? '秘境挑战' : '离开回廊'
+    }
+  } else if (dialog === 'prophecy' || dialog === 'retreat') close()
   $('repeat').hidden = mode !== 3 || !!trial?.result
   if (trial?.result && !last?.trial?.result) {
     $('drop').hidden = true
@@ -368,16 +416,15 @@ function receive(data) {
   }
   view.sync(data, me)
   const { p, wave, players, delay } = data
-  const s = stats(p),
-    m = mission(p)
+  const s = stats(p)
   $('name').textContent = p.name
   $('level').textContent = 'Lv.' + p.level
-  $('power').textContent = '战力 ' + num(s.power)
-  $('hp').style.width = (self.hp / s.max) * 100 + '%'
-  $('health').textContent = self.hp + ' / ' + s.max
+  $('power').textContent = mode === corridorMode ? '均衡属性' : '战力 ' + num(s.power)
+  $('hp').style.width = (self.hp / self.max) * 100 + '%'
+  $('health').textContent = self.hp + ' / ' + self.max
   $('mp').style.width = (self.form ? (self.form / 12) * 100 : self.mp) + '%'
   $('xp').style.width = (p.xp / xpGoal(p.level)) * 100 + '%'
-  if (changed) {
+  if (changed || last?.mode !== mode) {
     const grace = blessing(p)
     $('grace').dataset.state = grace.state
     $('grace').title = grace.detail
@@ -394,7 +441,38 @@ function receive(data) {
   }
   const boss = data.mobs.find((enemy) => enemy.boss)
   $('stage').classList.toggle('boss-bar', !!boss)
-  if (mode === 3) {
+  if (mode === corridorMode) {
+    if (!boss)
+      $('stage').innerHTML =
+        '<strong>神谕回廊 · 第 ' +
+        wave +
+        ' 间</strong><small>' +
+        (trial.result ? '试炼结束' : delay || trial.offers ? '本间已通过' : '击败所有敌人') +
+        '</small>'
+    $('quest').innerHTML =
+      '<strong>第 ' +
+      wave +
+      ' / ' +
+      roomCount +
+      ' 间</strong><small>' +
+      (trial.result
+        ? '通过 ' + trial.cleared + ' 间'
+        : trial.offers
+          ? '预言抉择'
+          : delay
+            ? '准备下一间'
+            : '剩余 ' + trial.time.toFixed(1) + ' 秒') +
+      '</small>'
+    if (
+      last?.mode !== mode ||
+      last?.wave !== wave ||
+      last?.trial?.cleared !== trial.cleared ||
+      last?.trial?.picks?.length !== trial.picks.length
+    ) {
+      $('roomTrack').innerHTML = roomTrack(trial.cleared, wave)
+      $('omens').textContent = '本局预言 · ' + trial.picks.length
+    }
+  } else if (mode === 3) {
     $('quest').innerHTML =
       '<strong>陨星王座 · 第 ' +
       trial.floor +
@@ -423,13 +501,19 @@ function receive(data) {
     )
       $('stage').innerHTML =
         `<strong>蚀月圣坛 · 第 ${wave} 波</strong><small>${offline ? '本地冒险' : realms[realm] + '　' + players.length + ' 人同场 ›'}</small>`
-    if (last?.mode !== mode || last?.p.kills !== p.kills || last?.p.claims !== p.claims)
-      $('quest').innerHTML =
-        `<strong>◇　圣坛悬赏</strong><small>${p.kills >= m.target ? '点击领取奖励' : '击败暗渊军团　' + p.kills + ' / ' + m.target}</small>`
+    if (changed || last?.mode !== mode) {
+      const chapter = chapters[p.chapter]
+      const done = chapterDone(p)
+      const count = chapter?.goals.filter((g) => g.of(p) >= g.need).length
+      $('quest').classList.toggle('claimable', done)
+      $('quest').innerHTML = chapter
+        ? `<strong>第 ${p.chapter + 1} 章 · ${chapter.name}</strong><small>${done ? '点击领取印记或奖励' : '主线进度　' + count + ' / ' + chapter.goals.length}　›</small>`
+        : '<strong>主线 · 神谕</strong><small>十章已完成　›</small>'
+    }
   }
   if (boss) {
     const pct = Math.ceil((boss.hp * 100) / boss.max)
-    const title = boss.sovereign ? '陨星君王' : '蚀月领主'
+    const title = boss.name || (boss.sovereign ? '陨星君王' : '蚀月领主')
     const label =
       mode === 2 ? '圣核 ' + trial.core + '%' : boss.hp <= boss.max / 2 ? '狂暴' : '首领'
     $('stage').innerHTML =
@@ -446,25 +530,27 @@ function receive(data) {
   $('combo').innerHTML = self.chain > 1 ? '<b>' + self.chain + '</b> 连击' : ''
   $('notice').textContent = trial?.result
     ? '挑战结束 · 点击秘境挑战'
-    : mode === 3 && !self.active
-      ? '移动或出招开始挑战'
-      : trial?.zones?.length
-        ? '陨石将至 · 离开红圈'
-        : mode === 1 && !trial.elapsed
-          ? '移动开始计时'
-          : mode === 2 && !self.active
-            ? '移动或攻击开始防守'
-            : self.counter
-              ? '精准闪避 · 反击强化'
-              : self.dead
-                ? '复苏中 · ' + Math.ceil(self.dead)
-                : delay
-                  ? mode === 2
-                    ? '下一波即将来袭'
-                    : '圣坛肃清 · 战利品已收取'
-                  : self.form
-                    ? '神临 · ' + Math.ceil(self.form) + 's'
-                    : ''
+    : mode === corridorMode && delay
+      ? '下一间即将开启'
+      : (mode === 3 || mode === corridorMode) && !self.active
+        ? '移动或出招开始挑战'
+        : trial?.zones?.length
+          ? '陨石将至 · 离开红圈'
+          : mode === 1 && !trial.elapsed
+            ? '移动开始计时'
+            : mode === 2 && !self.active
+              ? '移动或攻击开始防守'
+              : self.counter
+                ? '精准闪避 · 反击强化'
+                : self.dead
+                  ? '复苏中 · ' + Math.ceil(self.dead)
+                  : delay
+                    ? mode === 2
+                      ? '下一波即将来袭'
+                      : '圣坛肃清 · 战利品已收取'
+                    : self.form
+                      ? '神临 · ' + Math.ceil(self.form) + 's'
+                      : ''
   $('auto').classList.toggle('active', self.auto)
   $('auto').lastChild.textContent = self.auto ? '挂机中' : '自动战斗'
   document.querySelectorAll('.skill').forEach((el, i) => {
@@ -517,7 +603,7 @@ function local() {
     if (
       p.last !== now() ||
       p.kills !== lastKills ||
-      state.events.some((e) => e.type === 'finish')
+      state.events.some((e) => e.type === 'finish' || e.type === 'checkpoint')
     ) {
       p.last = now()
       lastKills = p.kills
@@ -528,6 +614,7 @@ function local() {
 function exit(note) {
   repeatHunts(false)
   controls.stop()
+  frame = null
   close()
   if (socket) {
     socket.onclose = null
@@ -538,7 +625,6 @@ function exit(note) {
   }
   clearInterval(interval)
   offline = null
-  frame = null
   me = null
   joining = false
   view?.stop()
@@ -638,6 +724,18 @@ document.addEventListener('click', async (e) => {
       break
     case 'hunt':
       startHunt()
+      break
+    case 'prophecy':
+      if (frame?.trial?.offers) send({ t: 'prophecy', i, room: frame.trial.cleared })
+      break
+    case 'leaveCorridor':
+      send({ t: 'travel', i: 0 })
+      break
+    case 'beginCorridor':
+      repeatHunts(false)
+      close()
+      controls.stop()
+      send({ t: 'travel', i: corridorMode, auto: i === 1 })
       break
     case 'travel':
       repeatHunts(false)

@@ -1,3 +1,4 @@
+import { vault } from './vault.js'
 import { constellation } from './constellation.js'
 import * as T from 'three'
 import { mesh, node, sculpt } from './models.js'
@@ -176,7 +177,8 @@ export function arena(scene) {
   )
   scene.add(dust)
   let current = -1
-  const floors = [map, null, null, map]
+  const floors = [map, null, null, map, map]
+  let hall
   const court = constellation(scene)
   const spires = node(scene)
   sculpt(spires, ({ rod }) => {
@@ -225,14 +227,16 @@ export function arena(scene) {
       }
     }
   })
-  return (t, camera, mode) => {
+  return (t, camera, mode, room) => {
+    if (mode === 4) hall ??= vault(scene)
+    hall?.(t, camera, mode === 4, room)
     court(t, mode)
     if (mode !== current) {
       current = mode
       roots.visible = mode === 1
       spires.visible = mode === 2
-      scene.fog.color.set([0x49639a, 0x429885, 0x942b2c, 0x4a2f79][mode])
-      ambient.color.set([0xb7d7ff, 0xa7ffef, 0xffc7ae, 0xeacaff][mode])
+      scene.fog.color.set([0x49639a, 0x429885, 0x942b2c, 0x4a2f79, 0x124b75][mode])
+      ambient.color.set([0xb7d7ff, 0xa7ffef, 0xffc7ae, 0xeacaff, 0x98eeff][mode])
       if (!floors[mode]) {
         const tex = new T.TextureLoader().load(paths[mode])
         tex.colorSpace = T.SRGBColorSpace
@@ -240,9 +244,9 @@ export function arena(scene) {
         floors[mode] = tex
       }
       floor.material.map = floor.material.bumpMap = floors[mode]
-      floor.material.color.set([0xffffff, 0xc1e2e2, 0xffdecc, 0xd098ed][mode])
-      dust.material.color.set([0xffc570, 0x7affb3, 0xff8341, 0xff9dff][mode])
-      sun.color.set([0xffcf8c, 0xfff8c2, 0xff9963, 0xffada1][mode])
+      floor.material.color.set([0xffffff, 0xc1e2e2, 0xffdecc, 0xd098ed, 0x86cddd][mode])
+      dust.material.color.set([0xffc570, 0x7affb3, 0xff8341, 0xff9dff, 0x99fff4][mode])
+      sun.color.set([0xffcf8c, 0xfff8c2, 0xff9963, 0xffada1, 0xffe1b7][mode])
     }
     for (const { tree, x, z } of trees)
       tree.visible = Math.hypot(x - camera.position.x, z - camera.position.z) > 12

@@ -1,3 +1,4 @@
+import { corridorMode, newCorridor } from './corridor.js'
 import { huntTime } from './sovereign.js'
 import { trialReward } from './progression.js'
 export const modes = [
@@ -25,10 +26,17 @@ export const modes = [
     goal: '45 秒内击败陨星君王，闪避陨石',
     prize: '光羽 · 史诗以上装备',
   },
+  {
+    name: '神谕回廊',
+    tag: '周常试炼',
+    goal: '十二间试炼，每两间选择一条预言',
+    prize: '公平属性 · 仅记成绩',
+  },
 ]
 export const validMode = (i) => Number.isInteger(i) && i >= 0 && i < modes.length
 export function startTrial(mode) {
   if (!mode) return null
+  if (mode === corridorMode) return newCorridor()
   if (mode === 3) return { floor: 0, time: huntTime, next: 1.8, zones: [], result: null }
   if (mode === 1) {
     const gems = []

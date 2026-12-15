@@ -1845,3 +1845,345 @@ h2:after {
     height: 7.25em;
   }
 }
+
+/* 神谕回廊 */
+#game[data-mode='0'] #quest.claimable {
+  border-color: #8ffff1;
+  background: linear-gradient(90deg, #07423fee, transparent);
+}
+#game[data-mode='0'] #quest.claimable small {
+  color: #a0fff2;
+}
+#game[data-mode='4'] {
+  background:
+    radial-gradient(ellipse at 50% 95%, #0978a899, transparent 70%),
+    linear-gradient(#03082288, #11125599),
+    url('/art/sky.webp') center 10% / cover;
+}
+#omens,
+#roomTrack,
+#game[data-mode='4'] :is(#instant, #grace, .quick button:not([data-go='settings'])) {
+  display: none;
+}
+#game[data-mode='4'] .profile {
+  pointer-events: none;
+}
+#game[data-mode='4'] .quick {
+  justify-content: flex-end;
+}
+#game[data-mode='4'] #omens {
+  display: flex;
+  position: absolute;
+  top: calc(var(--t) + 5.55em);
+  left: var(--e);
+  color: #9bffff;
+  border-left: 2px solid;
+  padding: 0.36em 0.85em;
+  background: linear-gradient(90deg, #102f47fa, #112852aa);
+}
+#game[data-mode='4'] #quest small {
+  color: #bafcff;
+}
+#game[data-mode='4'] #roomTrack,
+.track {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65em;
+}
+#roomTrack {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--t) + 4em);
+}
+:is(#roomTrack, .track) i {
+  width: 0.56em;
+  height: 0.56em;
+  transform: rotate(45deg);
+  background: #05112abb;
+  border: 1px solid #8da7c4;
+}
+:is(#roomTrack, .track) i:nth-child(4n) {
+  width: 0.78em;
+  height: 0.78em;
+  border-color: #ffd892;
+}
+:is(#roomTrack, .track) i.current {
+  background: #fff1a3;
+  box-shadow: 0 0 0.65em #ffbe66;
+}
+:is(#roomTrack, .track) i.lit {
+  background: #7cfff2;
+  box-shadow: 0 0 0.5em #5bfaff;
+}
+#game[data-mode='4'] #notice {
+  top: 24%;
+}
+.route4 {
+  --art: url('/art/sky.webp');
+  border-color: #98ede4;
+}
+.route4:before {
+  filter: hue-rotate(-36deg);
+  background-position: 50% center;
+}
+.route4 span,
+.route4 em {
+  color: #9effed;
+}
+#panel[data-page='prophecy'] {
+  width: min(92vw, 845px);
+}
+#panel[data-page='prophecy'] .close {
+  display: none;
+}
+.oracle-caption {
+  text-align: center;
+  letter-spacing: 0.09em;
+  color: #bee8f8;
+  padding: 0.7em 0 1.1em;
+}
+.oracle-cards,
+.oracle-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.82em;
+}
+.oracle-card {
+  --accent: #99f6ff;
+  --shade: #106b8c;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.65em;
+  padding: 1.25em 0.18em 0.9em;
+  border: 1px solid var(--accent);
+  background: radial-gradient(ellipse at 50% 0, var(--shade), transparent 60%), #0c1830;
+  box-shadow:
+    inset 0 0 0 3px #0d1227,
+    inset 0 0 0 4px #bbecff44;
+}
+.oracle-card.path1 {
+  --accent: #e4c0ff;
+  --shade: #7449aa;
+}
+.oracle-card.path2 {
+  --accent: #ffdb91;
+  --shade: #9b5824;
+}
+.oracle-card:is(:focus-visible, :hover) {
+  box-shadow: inset 0 0 1.4em var(--shade);
+}
+.oracle-card span {
+  width: 2.2em;
+  height: 2.2em;
+  display: grid;
+  place-items: center;
+  font-size: 1.5em;
+  transform: rotate(45deg);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: #090f2699;
+  box-shadow: 0 0 1em var(--shade);
+  margin: 0.45em 0;
+}
+.oracle-card svg {
+  width: 1.5em;
+  height: 1.5em;
+  transform: rotate(-45deg);
+}
+.oracle-card strong {
+  font: 700 1.4em var(--serif);
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+.oracle-card small {
+  color: #acffe1;
+  font-size: 0.89em;
+}
+.oracle-card small + small,
+.oracle-intro p.cost {
+  color: #ffc4a4;
+}
+.oracle-card em {
+  border-top: 1px solid #fffffe33;
+  padding-top: 0.65em;
+  color: var(--gold);
+  font: 0.93em var(--serif);
+}
+.oracle-tail,
+.oracle-stats div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.75em 0.3em;
+}
+.oracle-tail button {
+  border: 1px solid #dfbb7e99;
+  color: var(--gold);
+  padding: 0.44em 0.86em;
+  flex-shrink: 0;
+}
+.oracle-stats div {
+  background: #0a162e;
+  padding: 0.86em;
+  font-size: 0.9em;
+}
+.oracle-stats b,
+.oracle-intro .bottom b {
+  color: #9cfff6;
+}
+.vault {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65em;
+  margin-top: 0.7em;
+  padding: 1em;
+  background:
+    linear-gradient(#0e163bb3, #0a192fef),
+    url('/art/sky.webp') center 35% / cover;
+  border: 1px solid #98ffff77;
+  color: #c6ffff;
+}
+.vault b {
+  font: 700 1.34em var(--serif);
+  letter-spacing: 0.1em;
+  color: #ffe6b0;
+}
+.oracle-intro p {
+  line-height: 1.6;
+  margin: 0.75em 0;
+}
+.oracle-intro .bottom {
+  flex-wrap: wrap;
+}
+@media (min-aspect-ratio: 11/10) {
+  .routes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .route {
+    padding: 0.61em;
+  }
+  .route small {
+    min-height: 3.2em;
+  }
+}
+@media (max-aspect-ratio: 11/10) {
+  #game[data-mode='4'] #notice {
+    top: calc(var(--t) + 15em);
+  }
+  #roomTrack {
+    left: auto;
+    right: var(--e);
+    transform: none;
+    top: calc(var(--t) + 9.25em);
+    font-size: min(1em, 2.85vw);
+  }
+  .route4 {
+    order: -1;
+  }
+  .oracle-cards {
+    grid-template-columns: 1fr;
+  }
+  .oracle-card {
+    display: grid;
+    grid-template-columns: 34% auto;
+    justify-content: stretch;
+    gap: 0.5em;
+    align-items: center;
+    text-align: left;
+    padding: 1em 0.3em;
+  }
+  .oracle-card span {
+    justify-self: center;
+    font-size: 1.2em;
+    grid-row: 1/3;
+  }
+  .oracle-card strong {
+    grid-column: 1;
+    grid-row: 3;
+    text-align: center;
+    font-size: 1.12em;
+  }
+  .oracle-card em {
+    grid-column: 2;
+  }
+  .oracle-card small {
+    font-size: 0.95em;
+  }
+  .oracle-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .oracle-caption {
+    padding: 0.4em 0 0.7em;
+  }
+  .oracle-card {
+    padding: 0.56em 0.1em;
+    gap: 0.38em;
+  }
+  .oracle-card span {
+    font-size: 1.1em;
+  }
+  .oracle-card strong {
+    font-size: 1.18em;
+  }
+  .oracle-card small {
+    font-size: min(0.9em, 1.75vw);
+  }
+  .oracle-card em {
+    padding-top: 0.35em;
+  }
+  .oracle-tail {
+    padding: 0.5em 0.2em;
+  }
+  .oracle-intro p {
+    margin: 0.42em 0;
+  }
+  .vault {
+    padding: 0.58em;
+  }
+  .route strong {
+    font-size: min(1.2em, 2.25vw);
+  }
+  .route b {
+    min-height: 2.45em;
+  }
+}
+#journeyLabel {
+  font-style: normal;
+}
+.spoils .small {
+  margin-left: 1em;
+  display: inline-flex;
+  font-size: 0.85em;
+}
+#content .oracle-intro .cost {
+  color: #ffcb9b;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #panel[data-page='corridor'],
+  #panel[data-page='result']:has(.oracle-intro) {
+    width: min(91vw, 735px);
+  }
+  #content .oracle-intro p {
+    margin: 0.42em 0;
+    line-height: 1.42;
+  }
+  .oracle-intro .bottom {
+    margin-top: 0.56em;
+  }
+  .oracle-intro .vault {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4em;
+    text-align: center;
+  }
+  .oracle-intro .vault b {
+    grid-row: 1/3;
+  }
+}

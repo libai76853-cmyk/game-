@@ -37,7 +37,7 @@
    <path d="M135 8L205 6 210 1 215 6 285 8 215 10 210 15 205 10Z" fill="#fff2bc"/>
   </svg><span>进入世界</span></button>
  </section>
- <footer><span>Ver. 0.4.0</span><button data-go="guide"><b data-icon="book"></b>操作指南</button></footer>
+ <footer><span>Ver. 0.5.0</span><button data-go="guide"><b data-icon="book"></b>操作指南</button></footer>
 </main>
 <main id="game" hidden>
  <canvas id="view"></canvas><div id="labels"></div>
@@ -63,8 +63,10 @@
    <button data-go="forgeAll"><b data-icon="up"></b>一键强化</button>
   </nav>
   <button id="grace" data-go="quest"><b data-icon="sun"></b>日常 <span id="income"></span></button>
+  <button id="omens" data-go="omens"></button>
+  <div id="roomTrack" aria-hidden="true"></div>
   <button id="quest" data-go="quest"></button>
-  <button id="journey" data-go="journey"><b data-icon="sun"></b>秘境挑战 <span>›</span></button>
+  <button id="journey" data-go="journey"><b data-icon="sun"></b><em id="journeyLabel">秘境挑战</em> <span>›</span></button>
   <button id="hunt" data-go="hunt"><b data-icon="boss"></b>一键讨伐 <span>›</span></button>
   <button id="repeat" data-go="repeat" aria-pressed="false"><b data-icon="auto"></b><span>连续讨伐</span></button>
   <div id="drop" role="status" hidden></div>

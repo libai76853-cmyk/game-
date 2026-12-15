@@ -266,7 +266,7 @@ export function createView(canvas, labels, quality) {
               ? '领主 · 狂暴'
               : p.sovereign
                 ? '陨星君王'
-                : '蚀月领主'
+                : p.name || '蚀月领主'
             : p.runner
               ? '疾行兽'
               : p.mage
@@ -382,7 +382,7 @@ export function createView(canvas, labels, quality) {
     const pitch = Math.min(
       1.18,
       tilt +
-        (latest.mode === 3
+        (latest.mode === 3 || latest.mode === 4
           ? -0.105 + 0.33 * combat
           : latest.mode === 1
             ? 0.245
@@ -391,7 +391,7 @@ export function createView(canvas, labels, quality) {
               : combat * 0.31),
     )
     const d =
-      (latest.mode === 3
+      (latest.mode === 3 || latest.mode === 4
         ? 6.45 + 2.6 * combat
         : latest.mode === 1
           ? 8.55
@@ -427,7 +427,7 @@ export function createView(canvas, labels, quality) {
       } else f.fn(f.obj, f.life / f.duration)
     }
     flash.intensity *= Math.exp(-dt * 7)
-    animateScene(t, camera, latest.mode)
+    animateScene(t, camera, latest.mode, latest.wave)
     updateObjects(latest, t)
     if (latest.mode === 1 || latest.mode === 2)
       radar(document.getElementById('radar'), latest, p, yaw)

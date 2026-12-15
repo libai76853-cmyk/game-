@@ -1,3 +1,4 @@
+import { corridorMode } from './src/corridor.js'
 import { profileStream } from './src/sync.js'
 import { touch } from './src/economy.js'
 import { validMode } from './src/trials.js'
@@ -137,10 +138,17 @@ ws.on('connection', (c) => {
           c.send(JSON.stringify({ note: '圣坛已满，请稍后再试' }))
           return
         }
-        save(c)
+        if (msg.i === corridorMode && c.world.mode === corridorMode && !c.world.trial.result) return
+        const next = msg.i ? new World(msg.i) : worlds[c.realm]
+        const hero = next.add(c.hero.id, c.hero.p, msg.auto, now())
+        if (!hero) {
+          c.send(JSON.stringify({ note: '本周回廊挑战次数已用完' }))
+          return
+        }
         detach(c)
-        c.world = msg.i ? new World(msg.i) : worlds[c.realm]
-        c.hero = c.world.add(c.hero.id, c.hero.p, msg.auto)
+        c.world = next
+        c.hero = hero
+        save(c)
         c.changed = profileStream()
         return
       }
@@ -164,7 +172,12 @@ setInterval(() => {
     const frame = w.snapshot()
     for (const c of active.values()) {
       if (c.world !== w) continue
-      if (frame.events.some((e) => e.type === 'finish' || (e.id === c.hero.id && e.drop))) save(c)
+      if (
+        frame.events.some(
+          (e) => e.type === 'finish' || e.type === 'checkpoint' || (e.id === c.hero.id && e.drop),
+        )
+      )
+        save(c)
       // Don't advance the cache when skipping a frame under backpressure.
       if (c.readyState !== 1 || c.bufferedAmount >= 65536) continue
       const p = c.compact ? c.changed(c.hero.p) : c.hero.p

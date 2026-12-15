@@ -36,7 +36,7 @@ export function hurt(world, a, dmg) {
   }
 }
 
-export function meteors(world, a, dt) {
+export function meteors(world, a, dt, damage) {
   const t = world.trial
   const m = world.mobs[0]
   t.time = Math.max(0, t.time - dt)
@@ -64,6 +64,6 @@ export function meteors(world, a, dt) {
     world.events.push({ type: 'burst', x: zone.x, z: zone.z, r: zone.r, meteor: true })
     if (inMeteor(zone, a)) hit = true
   }
-  if (hit) hurt(world, a, 120 + 25 * t.floor)
+  if (hit) hurt(world, a, damage ?? 120 + 25 * t.floor)
   t.zones = t.zones.filter((zone) => zone.left > 0)
 }

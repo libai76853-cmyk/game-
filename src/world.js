@@ -1,3 +1,14 @@
+import {
+  corridorMode,
+  enterCorridor,
+  spawnRoom,
+  corridorStats,
+  corridorDamage,
+  clearRoom,
+  tickCorridor,
+  fallen,
+  chooseProphecy,
+} from './corridor.js'
 import { look } from './companions.js'
 import { altarBudget, altarDamage, cooldowns, skillRules } from './combat.js'
 import { stats, transact, bulkActions, settle } from './progression.js'
@@ -53,10 +64,14 @@ export class World {
     this.events = []
     this.delay = 0
   }
-  add(id, p, auto = false) {
+  attributes(p) {
+    return this.mode === corridorMode ? corridorStats(this.trial) : stats(p)
+  }
+  add(id, p, auto = false, now = p.last) {
     if (this.players.size >= (this.mode ? 1 : cap) || this.players.has(id)) return
     ensureGear(p)
-    const engage = this.mode === 3 && auto === true
+    if (this.mode === corridorMode && !enterCorridor(this.trial, p, now)) return
+    const engage = (this.mode === 3 || this.mode === corridorMode) && auto === true
     const a = {
       id,
       p,
@@ -68,7 +83,7 @@ export class World {
       auto: engage,
       held: false,
       active: engage,
-      hp: stats(p).max,
+      hp: this.attributes(p).max,
       mp: 100,
       cd: [0, 0, 0, 0, 0],
       form: 0,
@@ -91,6 +106,8 @@ export class World {
     return a
   }
   spawn() {
+    if (this.mode === corridorMode)
+      return spawnRoom(this, this.players.values().next().value, () => ++serial)
     if (this.mode === 1) return
     if (this.mode === 3) {
       const a = this.players.values().next().value
@@ -169,6 +186,15 @@ export class World {
   }
   input(a, msg, now) {
     if (!a || !msg) return
+    if (this.mode === corridorMode) {
+      if (this.trial.result) return
+      if (this.trial.offers) {
+        if (msg.t === 'prophecy') chooseProphecy(this, msg)
+        return
+      }
+      if (!['auto', 'skill', 'move', 'release'].includes(msg.t)) return
+      if (this.delay && msg.t === 'skill') return
+    }
     // Result screens may manage loot, but cannot restart combat or pay out twice.
     if (bulkActions.includes(msg.t)) return this.manage(a, msg, now)
     if (this.trial?.result) return
@@ -211,13 +237,13 @@ export class World {
         }
         move(a, moving ? a.dx : -Math.sin(a.yaw), moving ? a.dz : -Math.cos(a.yaw), 3.8)
         a.immune = 0.48
-        a.cd[4] = skillRules(stats(a.p).mods).dodge
+        a.cd[4] = skillRules(this.attributes(a.p).mods).dodge
         a.queued = null
         this.events.push({ type: 'cast', id: a.id, i, x: a.x, z: a.z })
       } else if (i < 4 && a.cd[i] < 0.3 && (i !== 3 || a.mp >= 100)) {
         if (i || a.queued === null) a.queued = i
       }
-    } else return this.manage(a, msg, now)
+    } else if (this.mode !== corridorMode) return this.manage(a, msg, now)
     if (!this.mode && a.active && !wasActive) this.limitRemainingWave()
   }
   manage(a, msg, now) {
@@ -237,7 +263,7 @@ export class World {
     }
     if (i === 1) towards(a, m, Math.max(0, distance(a, m) - 1))
     else towards(a, m, 0)
-    const s = stats(a.p)
+    const s = this.attributes(a.p)
     const rules = skillRules(s.mods)
     a.queued = null
     a.step = i === 0 ? (a.step % 4) + 1 : 0
@@ -283,6 +309,7 @@ export class World {
     a.counter = 0
   }
   reward(b, now) {
+    if (this.mode === corridorMode) return
     for (const a of this.players.values()) {
       if (!a.active) continue
       const p = a.p
@@ -310,6 +337,7 @@ export class World {
   tick(dt, now) {
     const all = [...this.players.values()]
     if (!all.length || this.trial?.result) return
+    if (this.mode === corridorMode && !tickCorridor(this, all[0], dt, now)) return
     if (this.mode === 3 && all[0].active) {
       meteors(this, all[0], dt)
       if (!this.trial.time || all[0].dead) return finish(this, false)
@@ -360,6 +388,7 @@ export class World {
     }
     this.mobs = this.mobs.filter((m) => m.hp > 0)
     if (!this.mobs.length && !this.delay) {
+      if (this.mode === corridorMode) return clearRoom(this, all[0])
       if (this.mode === 3) return finish(this, true)
       if (this.mode === 2 && this.wave === 3) return finish(this, true)
       this.delay = 2.8
@@ -384,8 +413,14 @@ export class World {
           this.events.push({ type: 'burst', x: m.tx, z: m.tz, r: m.r })
           for (const b of targets) {
             if (b.immune || b.hp <= 0 || Math.hypot(b.x - m.tx, b.z - m.tz) > m.r) continue
-            const dmg = m.sovereign ? 95 + this.trial.floor * 22 : altarDamage(b, m)
+            const dmg =
+              this.mode === corridorMode
+                ? corridorDamage(this.wave, m)
+                : m.sovereign
+                  ? 95 + this.trial.floor * 22
+                  : altarDamage(b, m)
             hurt(this, b, dmg)
+            if (this.mode === corridorMode && b.dead) return fallen(this, b)
             if (m.sovereign && b.dead) return finish(this, false)
           }
           m.rest = m.boss ? (m.hp < m.max * 0.5 ? 0.85 : 1.5) : 2
@@ -418,7 +453,7 @@ export class World {
       z: a.z,
       yaw: a.yaw,
       hp: a.hp,
-      max: stats(a.p).max,
+      max: this.attributes(a.p).max,
       form: a.form,
       moving: a.moving,
       dead: a.dead,
