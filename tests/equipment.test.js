@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { profile, stats, transact } from '../src/progression.js'
+import { World } from '../src/world.js'
+import { skillRules } from '../src/combat.js'
 import {
+  sets,
   mint,
   affixes,
   affixValue,
@@ -58,6 +61,7 @@ test('level one starts at the v0.3 baseline and every source adds into one sheet
     gold: 0,
     xp: 0,
     drop: 0,
+    mods: {},
   })
   p.gear = [10, 10, 10, 10, 10, 4]
   assert.equal(resonance(p), 0)
@@ -85,10 +89,16 @@ test('set pieces count at two, four and six, and one touch will not break a fini
   })
   p.outfit = slots.map((_, slot) => piece(slot, 0))
   const full = gearBonus(p)
-  assert.ok(Math.abs(full.atkPct - 0.23) < 1e-9)
+  assert.ok(Math.abs(full.atkPct - 0.08) < 1e-9)
+  assert.ok(Math.abs(full.mult - (45 * 0.0013 + 0.3)) < 1e-9)
   assert.ok(Math.abs(full.crit - (45 * 0.0003 + 0.05)) < 1e-9)
+  // 六件那一档还改一个技能。它折成 7% 伤害算进战力，少一件就没有了。
+  assert.deepEqual(stats(p).mods, { finisherPct: 0.3 })
+  assert.equal(full.skill, 0.07)
   p.outfit[5] = piece(5, undefined)
-  assert.ok(Math.abs(gearBonus(p).atkPct - 0.08) < 1e-9)
+  assert.ok(Math.abs(gearBonus(p).crit - 45 * 0.0003) < 1e-9)
+  assert.equal(gearBonus(p).skill, 0)
+  assert.deepEqual(stats(p).mods, {})
   // 一件稍强的散件换不掉六件套里的一件；强很多才换。
   p.outfit[5] = piece(5, 0)
   p.bag = [piece(1, undefined, 34)]
@@ -234,4 +244,30 @@ test('inscribing spends the set piece and three stones, and the mark outlives th
   // 换掉胸甲，印记还在。一键穿戴也不受印记影响。
   p.outfit[1] = { id: 40, slot: 1, level: 60, tier: 3, a: [] }
   assert.deepEqual(setCounts(p), [1, 1, 0, 0])
+})
+
+test('six-piece skill effects stay inside the ranges combat accepts and reach the fight', () => {
+  // 每个效果都真的改了某一条规则。稍微调小一点结果还会变，说明没有被战斗端截断。
+  for (const set of sets)
+    for (const [key, value] of Object.entries(set.skill?.mods ?? {})) {
+      const rules = skillRules({ [key]: value })
+      assert.notDeepEqual(rules, skillRules(), set.name)
+      assert.notDeepEqual(rules, skillRules({ [key]: value * 0.99 }), set.name)
+    }
+  // 猎影六件：星陨打在带霜印的目标上，碎冰倍率从 1.8 变成 2.43。
+  const p = profile('a')
+  p.sigil.fill(2)
+  assert.deepEqual(stats(p).mods, { shatterPct: 0.35 })
+  assert.ok(Math.abs(skillRules(stats(p).mods).shatter - 2.43) < 1e-9)
+  // 壁垒六件：闪避冷却 2 秒变 1.5 秒，世界里按下闪避后读到的就是这个数。
+  p.sigil.fill(1)
+  const world = new World()
+  const a = world.add(1, p)
+  world.input(a, { t: 'skill', i: 4 }, 0)
+  assert.equal(a.cd[4], 1.5)
+  p.sigil[0] = null
+  a.cd[4] = 0
+  a.immune = 0
+  world.input(a, { t: 'skill', i: 4 }, 1)
+  assert.equal(a.cd[4], 2)
 })

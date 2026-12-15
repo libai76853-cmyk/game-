@@ -63,7 +63,7 @@ test('mounts open at 25, wings at 30 and only as high as the throne allows', () 
   assert.deepEqual(look(p), { pet: 0, mount: 2, wing: 2 })
   const b = companionBonus(p)
   assert.ok(Math.abs(b.hpPct - (0.004 * 15 + 0.0015 * 11)) < 1e-9)
-  assert.ok(Math.abs(b.mult - 0.088) < 1e-9)
+  assert.ok(Math.abs(b.mult - 0.055) < 1e-9)
   assert.equal(transact(p, 'mountFeed', 1), undefined)
 })
 

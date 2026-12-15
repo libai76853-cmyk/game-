@@ -2,7 +2,7 @@
 // main.js 只需要三件事：panel(key) 先查 pages；点击时把 actions 里的名字原样发给服务端；
 // 结算界面显示 result.text。其余都在这里，样式也在这里（见文件末尾）。
 import { icon } from './icons.js'
-import { armory, slotPage, claimButton, bonusText, emblems } from './gear-ui.js'
+import { armory, slotPage, claimButton, tierText, emblems } from './gear-ui.js'
 import { stats, rewards, forgePlan, mission, blessLeft } from './progression.js'
 import { slots, sets, qualities, setCounts, equipmentPlan } from './equipment.js'
 import { chapters, chapterDone, weakest, gifts, giftReady } from './story.js'
@@ -172,7 +172,7 @@ function allies(p, { btn, locked }) {
       wingCap(p),
       wingCost(p.wing).plume,
       ['光羽', p.bank.plume],
-      `暴击伤害 +${pct(0.008 * p.wing)}　攻击、生命 +${pct(0.0015 * p.wing)}`,
+      `暴击伤害 +${pct(0.005 * p.wing)}　攻击、生命 +${pct(0.0015 * p.wing)}`,
       p.wing >= cap ? '已满级' : '下一阶需要陨星王座再进 15 层（现在 ' + p.summit + ' 层）',
     ) +
     `<p>灵魄来自熔火要塞，驭印来自翡翠林海，光羽来自陨星王座的首通和每日扫荡。三种材料各归各用，一键培养只喂出战的宠物。</p>`
@@ -220,7 +220,7 @@ function story(p, { btn, locked }) {
               counts[id] +
               ' / 6' +
               (now === id ? '　' + slots[c.sigil] + '现在就是这套' : ''),
-            set.bonus.map((b, t) => 2 + 2 * t + ' 件 ' + bonusText(b)).join('<br>'),
+            set.bonus.map((_, t) => 2 + 2 * t + ' 件 ' + tierText(set, t)).join('<br>'),
             btn('chapter', '选这套', id, locked || !done),
           ),
         )

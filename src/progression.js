@@ -17,6 +17,7 @@ import {
   reroll,
   inscribe,
   itemName,
+  skillMods,
 } from './equipment.js'
 import {
   ensureCompanions,
@@ -58,7 +59,8 @@ const ensure = (p) => ensureStory(ensureCompanions(ensureEconomy(ensureGear(p)))
 export function stats(p) {
   if (!p.daily || p.gifts === undefined) ensure(p) // 旧存档第一次被读到时补齐新字段
   const b = merge(gearBonus(p), companionBonus(p))
-  return { ...attributes(p.level, b), gold: b.gold, xp: b.xp, drop: b.drop }
+  // mods 是给战斗用的技能修正，现在只有六件套会给。战斗端会把越界的值截回合法范围。
+  return { ...attributes(p.level, b), gold: b.gold, xp: b.xp, drop: b.drop, mods: skillMods(p) }
 }
 // 强化上限跟着角色等级走。第一周缺锻晶，之后缺金币。
 export const forgeCap = (p) => Math.min(levelCap + 10, p.level + 10)
@@ -138,8 +140,10 @@ export function settle(a, mob, world, now) {
   p.daily.bless = round(p.daily.bless + blessed, 2)
   p.daily.dusk = round(p.daily.dusk + dusk, 2)
   const s = stats(p)
-  // 同场每多一名玩家 +10%，最多 +30%。
-  const party = 1 + 0.1 * Math.min(3, world.players.size - 1)
+  // 同场每多一名参战的玩家 +10%，最多 +30%。站着没出手的人不算，否则挂在场里就能给队友加收益。
+  let fighters = 0
+  for (const b of world.players.values()) if (b.active) fighters++
+  const party = 1 + 0.1 * Math.min(3, Math.max(0, fighters - 1))
   const gold = Math.round(goldRate(p.level) * worth * (1 + s.gold) * party)
   const xp = Math.round(XP_RATE * worth * (1 + s.xp) * party)
   const clock = p.clock + worth
@@ -196,8 +200,10 @@ export function trialReward(p, mode, win, stars, floor = 0) {
 }
 
 // ── 悬赏、契约、宝箱：可领取的东西 ──────────────────────────────────
-// 悬赏按累计击杀走，间隔越来越长：第 n 次需要累计 5·n·(n+1) 次击杀（10、30、60、100…）。
-const bountyAt = (n) => 5 * n * (n + 1)
+// 悬赏按累计击杀走，间隔越来越长：第 n 次需要累计 5·n·(n+1)·(1 + n/40) 次击杀（10、32、65、110…）。
+// 它是唯一按击杀数发的奖励，所以要钝：后段是三次方，击杀速度变三成，悬赏的份数只变一成。
+// 探针 --income 的最后一行是它占星钻收入的比例，战斗那边改了击杀节奏以后看一眼。
+const bountyAt = (n) => Math.round(5 * n * (n + 1) * (1 + n / 40))
 const bounty = (n) => ({ gold: 200 + 100 * n, gems: 20 })
 export const mission = (p) => {
   const r = bounty(p.claims)

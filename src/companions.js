@@ -120,7 +120,7 @@ export function companionBonus(p) {
   b.hpPct += 0.004 * mount
   b.atkPct += 0.001 * mount
   const wing = p.level >= unlockLevel.wing ? p.wing || 0 : 0
-  b.mult += 0.008 * wing
+  b.mult += 0.005 * wing
   b.atkPct += 0.0015 * wing
   b.hpPct += 0.0015 * wing
   return b

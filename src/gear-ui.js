@@ -34,10 +34,13 @@ const bonusNames = {
   xp: '经验获取',
   drop: '装备掉落',
 }
-export const bonusText = (b) =>
+const bonusText = (b) =>
   Object.entries(b)
     .map(([key, value]) => bonusNames[key] + ' +' + Math.round(value * 100) + '%')
     .join('、')
+// 套装第 t 档（0、1、2 对应 2、4、6 件）写成一行字。六件那一档带上技能效果。
+export const tierText = (set, t) =>
+  bonusText(set.bonus[t]) + (t === 2 && set.skill ? '、' + set.skill.text : '')
 
 export function lootLabel(item) {
   const q = qualities[item.tier]
@@ -53,7 +56,9 @@ function setSummary(p) {
   const lines = setCounts(p)
     .map((n, id) => {
       if (!n) return ''
-      const live = sets[id].bonus.filter((_, t) => n >= 2 + 2 * t).map(bonusText)
+      const live = sets[id].bonus
+        .map((_, t) => tierText(sets[id], t))
+        .filter((_, t) => n >= 2 + 2 * t)
       return `<span class="chip ${live.length ? 'on' : ''}">${sets[id].name} ${n}/6${live.length ? '　' + live.join('、') : ''}</span>`
     })
     .join('')
@@ -161,8 +166,8 @@ export function slotPage(p, i, btn, locked) {
       `<p class="idle">${p.sigil[i] === null ? '来自身上这件装备，换装会丢。把同部位的套装装备铭刻上来，印记就留在部位上。' : '已铭刻在部位上，换装不丢。想换一套，拿另一套的' + slots[i] + '再铭刻一次。'}</p>` +
       sets[set].bonus
         .map(
-          (b, t) =>
-            `<p class="${n >= 2 + 2 * t ? 'live' : 'idle'}">${2 + 2 * t} 件：${bonusText(b)}</p>`,
+          (_, t) =>
+            `<p class="${n >= 2 + 2 * t ? 'live' : 'idle'}">${2 + 2 * t} 件：${tierText(sets[set], t)}</p>`,
         )
         .join('')
   }

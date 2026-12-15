@@ -24,7 +24,12 @@ import {
   passTier,
 } from '../src/economy.js'
 
-const solo = (p) => ({ a: { p }, world: { players: new Map([[1, 0]]) } })
+const crowd = (fighting, watching = 0) => ({
+  players: new Map(
+    Array.from({ length: fighting + watching }, (_, i) => [i, { active: i < fighting }]),
+  ),
+})
+const solo = (p) => ({ a: { p }, world: crowd(1) })
 // 每隔 gap 秒击杀一次，持续 seconds 秒。
 function fight(p, seconds, gap, t0 = 0, mob = {}) {
   const { a, world } = solo(p)
@@ -54,7 +59,26 @@ test('a pause pays at most thirty seconds and every arena entry starts a new clo
   assert.equal(p.daily.bless, 31.5)
   // 换一个场景重新进来：不会把离开的时间算成战斗时间。
   assert.equal(settle({ p }, {}, world, 9000).xp, 24)
-  assert.equal(settle({ p }, {}, { players: new Map([[1], [2], [3], [4], [5]]) }, 0).xp, 31)
+  assert.equal(settle({ p }, {}, crowd(5), 0).xp, 31)
+})
+
+test('only players who are fighting raise the party bonus', () => {
+  const xp = (world) => settle({ p: profile('a') }, {}, world, 0).xp
+  assert.equal(xp(crowd(1)), 24)
+  assert.equal(xp(crowd(1, 4)), 24)
+  assert.equal(xp(crowd(2, 4)), 26)
+  assert.equal(xp(crowd(4)), 31)
+})
+
+test('the first drop is the blade even when the first kill is a lord, and it is given once', () => {
+  const p = profile('a')
+  const { a, world } = solo(p)
+  const first = settle(a, { boss: true }, world, 0).drop
+  assert.equal(first.item.slot, 0)
+  assert.equal(p.firstBlade, true)
+  assert.equal(settle(a, { boss: true }, world, 1).drop, undefined)
+  assert.equal(settle(a, {}, world, 2).drop, undefined)
+  assert.equal(p.outfit.filter(Boolean).length + p.bag.length, 1)
 })
 
 test('blessing runs out into dusk, dusk runs out into a trickle, and a new day restores both', () => {
@@ -88,7 +112,7 @@ test('levels stop at the cap and bounties thin out with total kills', () => {
   assert.ok(p.xp < xpGoal(levelCap))
   assert.deepEqual(
     [0, 1, 2, 9].map((claims) => mission({ claims }).target),
-    [10, 30, 60, 550],
+    [10, 32, 65, 688],
   )
 })
 

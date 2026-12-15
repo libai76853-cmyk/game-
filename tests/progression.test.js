@@ -4,7 +4,7 @@ import { profile, World, stats, rewards, forgePlan, transact } from '../src/worl
 import { equipmentPlan, rollLoot, room, strength } from '../src/equipment.js'
 
 test('collect all matches individual bounties, chests and unlocked tracks, including late premium', () => {
-  const p = { ...profile('a'), kills: 109, claims: 1, act: 230, free: 1 }
+  const p = { ...profile('a'), kills: 110, claims: 1, act: 230, free: 1 }
   p.daily.bosses = 5
   const other = structuredClone(p)
   // 三次悬赏、一个活跃宝箱；宝箱的 20 点把契约从第 2 阶推到第 3 阶。

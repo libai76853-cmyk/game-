@@ -26,6 +26,7 @@ export const bundle = () => ({
   gold: 0,
   xp: 0,
   drop: 0,
+  skill: 0, // 技能效果折成的伤害比例。只进战力和装备评分，战斗里实际生效的是 stats(p).mods
 })
 export function merge(into, part, times = 1) {
   for (const key in part) into[key] += part[key] * times
@@ -37,14 +38,15 @@ export function attributes(level, b) {
   const max = Math.round((600 + 80 * level + b.hp) * (1 + b.hpPct))
   const crit = Math.min(0.75, 0.1 + b.crit)
   const mult = 1.6 + b.mult
-  return { atk, max, crit, mult, power: Math.round(atk * 12 * (1 + crit * (mult - 1)) + max * 0.8) }
+  const hit = atk * (1 + crit * (mult - 1)) * (1 + b.skill)
+  return { atk, max, crit, mult, power: Math.round(hit * 12 + max * 0.8) }
 }
 
 // 每点装备强度给什么、每级强化给什么。两把攻击、三件生命、一件暴击。
 const perStrength = [
   { atk: 1 },
   { hp: 12 },
-  { crit: 0.0003, mult: 0.002 },
+  { crit: 0.0003, mult: 0.0013 },
   { hp: 8 },
   { hp: 6 },
   { atk: 0.6 },
@@ -52,7 +54,7 @@ const perStrength = [
 const perRank = [
   { atk: 9 },
   { hp: 110 },
-  { crit: 0.003, mult: 0.012 },
+  { crit: 0.003, mult: 0.008 },
   { hp: 70 },
   { hp: 50 },
   { atk: 5 },
@@ -111,13 +113,25 @@ const grade = (tier, random) => {
 }
 
 // 套装：史诗以上的装备有机会带套装标记。2 / 4 / 6 件各生效一档，效果累加。
+// 六件那一档除了属性还可以改一个技能（skill）。mods 的键和取值范围由 src/combat.js 的 skillRules 规定。
+// worth 是这个效果在自动战斗里大约值多少总伤害，照着一轮技能循环的伤害构成算的（见 02-equipment.md），
+// 只用来算战力和装备评分，好让一键穿戴知道六件套值得留。
 export const sets = [
-  { name: '裁决', bonus: [{ atkPct: 0.08 }, { mult: 0.3 }, { atkPct: 0.15, crit: 0.05 }] },
+  {
+    name: '裁决',
+    bonus: [{ atkPct: 0.08 }, { mult: 0.3 }, { crit: 0.05 }],
+    skill: { text: '连斩第四段伤害 +30%', mods: { finisherPct: 0.3 }, worth: 0.07 },
+  },
   {
     name: '壁垒',
     bonus: [{ hpPct: 0.12 }, { hpPct: 0.18, atkPct: 0.05 }, { hpPct: 0.25, atkPct: 0.08 }],
+    skill: { text: '闪避冷却 −0.5 秒', mods: { dodgeCooldown: -0.5 }, worth: 0 },
   },
-  { name: '猎影', bonus: [{ crit: 0.04 }, { mult: 0.25 }, { crit: 0.06, mult: 0.35 }] },
+  {
+    name: '猎影',
+    bonus: [{ crit: 0.04 }, { mult: 0.25 }, { crit: 0.06 }],
+    skill: { text: '碎冰伤害 +35%', mods: { shatterPct: 0.35 }, worth: 0.07 },
+  },
   { name: '丰饶', bonus: [{ gold: 0.1 }, { xp: 0.08 }, { drop: 0.2, gold: 0.1 }] },
 ]
 const setChance = [0, 0, 0.25, 0.4, 1]
@@ -132,6 +146,11 @@ export function setCounts(p, outfit = p.outfit) {
     if (id !== undefined) counts[id]++
   }
   return counts
+}
+// 凑齐六件的那一套给的技能修正。一共六个部位，所以最多只有一套生效。
+export function skillMods(p) {
+  const id = setCounts(p).findIndex((n) => n >= slots.length)
+  return { ...sets[id]?.skill?.mods }
 }
 
 export function ensureGear(p) {
@@ -168,6 +187,7 @@ export function gearBonus(p, outfit = p.outfit) {
   }
   setCounts(p, outfit).forEach((n, id) => {
     for (let t = 0; t < 3; t++) if (n >= 2 + 2 * t) merge(b, sets[id].bonus[t])
+    if (n >= slots.length) b.skill += sets[id].skill?.worth ?? 0
   })
   const r = resonance(p)
   b.atkPct += 0.03 * r
@@ -326,7 +346,9 @@ export function reserve(p) {
 // 什么时候掉由 progression.js 的 settle 决定，这里只决定掉什么。
 // 王座必出史诗以上，每五层传说；五十层起每二十五层必出神话，其余层有 1% 机会。
 export function rollLoot(p, boss, floor = 0, random = Math.random) {
-  const first = !p.firstBlade && !boss
+  // 第一件掉落一定是圣剑，不管第一刀砍倒的是小怪还是领主（中途加入别人的领主波时会遇到）。
+  // 王座的掉落是另一条线，不占这个名额。
+  const first = !p.firstBlade && !floor
   if (first) p.firstBlade = true
   const roll = random()
   let tier
