@@ -1,3 +1,4 @@
+import { entourage } from './entourage.js'
 import { qualities } from './equipment.js'
 import { objectives, radar } from './objectives.js'
 import * as T from 'three'
@@ -192,6 +193,7 @@ export function createView(canvas, labels, quality) {
     scene.remove(a.root, a.shadow, a.danger)
     a.label.remove()
     a.trail?.dispose()
+    a.retinue?.dispose()
     a.jewels?.forEach((gem) => gem.material.dispose())
     a.dispose()
   }
@@ -227,6 +229,7 @@ export function createView(canvas, labels, quality) {
         a.motion = null
         if (kind === 'hero') {
           a.trail = swordTrail(scene)
+          a.retinue = entourage(scene, a)
           a.jewels = [
             sprite(a.bones.blade, 0, 0, 1.25, 0xffffff, 0.88),
             sprite(a.bones.chest, 0, 0.41, -0.28, 0xffffff, 1.12),
@@ -247,6 +250,7 @@ export function createView(canvas, labels, quality) {
       } else a.velocity = null
       a.p = { ...p }
 
+      a.retinue?.sync(p.look, frame.mode)
       if (p.tiers) {
         a.jewels.forEach((gem, i) => {
           gem.visible = p.tiers[i] >= 0
@@ -347,6 +351,7 @@ export function createView(canvas, labels, quality) {
       }
       a.flash = Math.max(0, a.flash - dt * 4)
       a.animate(t + p.id, p, dt, a.motion, a.flash)
+      a.retinue?.move(t + p.id, dt, p, a.motion)
       a.trail?.update(a.bones.blade, a.motion, dt, qualities[p.tiers?.[0]]?.color)
       if (a.dying) {
         const d = a.dying

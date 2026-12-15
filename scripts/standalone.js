@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 
 const lite = process.argv.includes('--lite')
 const sizes = {
-  cover: [720, 63],
-  logo: [444, 59],
-  sky: [640, 57],
-  altar: [390, 45],
+  cover: [640, 61],
+  logo: [400, 58],
+  sky: [534, 55],
+  altar: [350, 44],
   moss: [334, 45],
   lava: [334, 45],
   armor: [210, 45],
@@ -17,7 +17,7 @@ const sizes = {
 
 function texture(file, name) {
   const path = 'public' + file
-  const [width, quality] = sizes[name] ?? [380, 49]
+  const [width, quality] = sizes[name] ?? [342, 48]
   const image = lite
     ? execFileSync('convert', [path, '-resize', width + 'x>', '-quality', String(quality), 'webp:-'])
     : readFileSync(path)
