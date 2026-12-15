@@ -1,5 +1,6 @@
 // 长线经济的日历和表：换日、每日计数、特权、每日和周常任务、赛季契约、商店、扫荡。
 // 这里不碰等级和战斗属性，那些在 progression.js。所有时间都是「秒」，由调用方传入。
+import { starAway } from './guild.js'
 export const DAY = 86400
 const SHIFT = 3 * 3600 // UTC 21:00，也就是北京时间 05:00 换日
 export const dayOf = (now) => Math.floor((now + SHIFT) / DAY)
@@ -40,7 +41,7 @@ export function perks(p) {
   return {
     level: v,
     bless: 1200 + 120 * v, // 每日神佑秒数
-    away: 480 + 60 * v, // 离线收益上限，分钟
+    away: 480 + 60 * v + starAway(p), // 离线收益上限，分钟。星图的「离线上限」加在这里
     runs: 3 + (v >= 2) + (v >= 5), // 林海、要塞每日有奖励的次数
     blessBuys: 1 + (v >= 3) + (v >= 6), // 丰饶祝福每日限购
     sweeps: 1 + (v >= 4), // 王座扫荡次数
@@ -177,6 +178,7 @@ export const weeklies = [
   { name: '熔火要塞三星通关 5 次', goal: 5, of: (p) => p.weekly.fort },
   { name: '翡翠林海三星通关 5 次', goal: 5, of: (p) => p.weekly.forest },
   { name: '洗炼 5 次', goal: 5, of: (p) => p.weekly.rerolls },
+  { name: '神谕回廊通过 6 间', goal: 6, of: (p) => p.weekly.corridor?.best ?? 0 },
 ]
 export const weeklyDone = (p) => weeklies.filter((q) => q.of(p) >= q.goal).length
 export const weekChests = [
@@ -195,6 +197,47 @@ export function openWeekChest(p, i) {
   if (n) reward[weekPicks[i - 1]] = weekPick
   p.weekly.got |= 1 << n
   return grant(p, reward)
+}
+
+// ── 神谕回廊的周奖励 ────────────────────────────────────────────────
+// 回廊本身（房间、预言、成绩）在 Codex 的 src/corridor.js。p.weekly.corridor 里的 runs 和 best 归它写，
+// 这里只加一个 paid：本周已经发到第几档。按本周最好成绩补发，所以断线不丢、重复调用不多发。
+// 要玩家自己选的奖励先记成「待选」（p.boon），离开回廊以后在日常页里选，不过期。
+export const corridorTiers = [
+  { rooms: 4, stone: 3 },
+  { rooms: 8, mats: 1 },
+  { rooms: 12, sets: 1, pages: 1 },
+]
+export const boonPick = 10 // 一份自选伙伴材料给多少
+export const mythPages = 4 // 几张预言残页换一件自选神话套装件
+export const boonNames = { mats: '自选伙伴材料', sets: '自选传说套装件', pages: '预言残页' }
+export const corridorBest = (p) => p.weekly.corridor?.best ?? 0
+export const corridorPaid = (p) => p.weekly.corridor?.paid ?? 0
+// rooms 是这一局刚通过的间数。它和存档里的本周最好成绩取大的那个。
+export function corridorReward(p, rooms = 0) {
+  ensureEconomy(p)
+  const reached = Math.max(Number.isInteger(rooms) ? rooms : 0, corridorBest(p))
+  const from = corridorPaid(p)
+  let paid = from
+  while (paid < corridorTiers.length && reached >= corridorTiers[paid].rooms) paid++
+  if (paid === from) return ''
+  p.weekly.corridor ??= { runs: 0, best: 0 }
+  p.weekly.corridor.paid = paid
+  const parts = []
+  for (const { rooms: _, stone, ...boons } of corridorTiers.slice(from, paid)) {
+    if (stone) parts.push(describe(grant(p, { stone })))
+    for (const key in boons) {
+      p.boon[key] += boons[key]
+      parts.push(boonNames[key] + ' +' + boons[key])
+    }
+  }
+  return '神谕回廊第 ' + corridorTiers[paid - 1].rooms + ' 间 · ' + parts.join('　')
+}
+export function pickBoonMat(p, i) {
+  if (!weekPicks[i]) return
+  if (!p.boon.mats) return '没有待选的伙伴材料'
+  p.boon.mats--
+  return '神谕之选 · ' + describe(grant(p, { [weekPicks[i]]: boonPick }))
 }
 
 // ── 赛季契约 ─────────────────────────────────────────────────────
@@ -272,6 +315,7 @@ export function ensureEconomy(p) {
   p.clock ??= 0
   p.trove ??= 0
   p.packs ??= 0
+  p.boon ??= { mats: 0, sets: 0, pages: 0 }
   return p
 }
 // 每次结算、每次操作、每次上线都会调用。时钟不是有限数（测试里常见）或没跨天时什么都不做。
@@ -290,6 +334,8 @@ export function touch(p, now) {
       for (const key of weekPicks) reward[key] = weekPick / weekPicks.length
       grant(p, reward)
     }
+    // 回廊打到了却还没发的档位（比如断线时），换周前补上。
+    corridorReward(p)
     p.week = weekOf(day)
     p.weekly = freshWeek()
   }

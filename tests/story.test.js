@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { profile, transact, stats, actions } from '../src/progression.js'
 import { chapters, chapterDone, gifts, weakest } from '../src/story.js'
 import { setCounts, slots, room } from '../src/equipment.js'
-import { DAY } from '../src/economy.js'
+import { DAY, touch, corridorReward, weeklyDone, mythPages } from '../src/economy.js'
 
 // 把第一章的四个目标摆好。
 function ready(p) {
@@ -154,4 +154,86 @@ test('seven-day gifts follow login days, do not expire and cannot be taken twice
   assert.equal(p.gems, 120 + 50 + 150)
   assert.deepEqual(p.bank, { stone: 15, soul: 20, crest: 20, plume: 20 })
   assert.equal(transact(p, 'gift', 0, noon + 20 * DAY), '七日礼已全部领取')
+})
+
+// 周四下午。回廊的次数和成绩由战斗那边写进 p.weekly.corridor，这里照它的写法摆。
+const thursday = 1000 * 7 * DAY + 4 * DAY + 3600
+
+test('corridor rewards follow the best run of the week and each tier is paid once', () => {
+  const p = profile('a')
+  touch(p, thursday)
+  assert.equal(corridorReward(p, 3), '')
+  assert.equal(p.weekly.corridor, undefined)
+  p.weekly.corridor = { runs: 1, best: 4 }
+  assert.equal(corridorReward(p, 4), '神谕回廊第 4 间 · 洗炼石 +3')
+  assert.equal(corridorReward(p, 4), '')
+  assert.equal(p.bank.stone, 3)
+  // 再进一次：对方用展开把 runs 写回去，paid 跟着留下。
+  p.weekly.corridor = { ...p.weekly.corridor, runs: 2 }
+  p.weekly.corridor.best = 12
+  assert.equal(
+    corridorReward(p, 12),
+    '神谕回廊第 12 间 · 自选伙伴材料 +1　自选传说套装件 +1　预言残页 +1',
+  )
+  assert.deepEqual(p.weekly.corridor, { runs: 2, best: 12, paid: 3 })
+  assert.deepEqual(p.boon, { mats: 1, sets: 1, pages: 1 })
+  // 第三次打得差，不多发也不收回。手动入口走的是同一条路。
+  assert.equal(corridorReward(p, 5), '')
+  assert.equal(transact(p, 'oracleClaim', 0, thursday), '没有可以领取的回廊奖励')
+  assert.equal(weeklyDone(p), 1)
+})
+
+test('a tier reached but never paid is claimed by hand or banked at the weekly reset', () => {
+  const p = profile('a')
+  touch(p, thursday)
+  p.weekly.corridor = { runs: 1, best: 5 }
+  assert.equal(transact(p, 'oracleClaim', 1, thursday), undefined)
+  assert.equal(transact(p, 'oracleClaim', 0, thursday), '神谕回廊第 4 间 · 洗炼石 +3')
+  p.weekly.corridor.best = 9
+  touch(p, thursday + 7 * DAY)
+  assert.equal(p.weekly.corridor, undefined)
+  assert.deepEqual([p.bank.stone, p.boon.mats, p.boon.sets], [3, 1, 0])
+  // 待选的奖励不过期。
+  touch(p, thursday + 70 * DAY)
+  assert.equal(transact(p, 'oracleMat', 3, thursday + 70 * DAY), undefined)
+  assert.equal(transact(p, 'oracleMat', 1, thursday + 70 * DAY), '神谕之选 · 驭印 +10')
+  assert.equal(transact(p, 'oracleMat', 1, thursday + 70 * DAY), '没有待选的伙伴材料')
+  assert.equal(p.bank.crest, 10)
+})
+
+test('chosen corridor gear is the slot and set asked for, arrives locked and can be inscribed', () => {
+  const p = profile('a')
+  Object.assign(p, { level: 40, summit: 61 })
+  p.boon = { mats: 0, sets: 1, pages: mythPages - 1 }
+  p.bank.stone = 3
+  assert.equal(transact(p, 'oracleSet', 24, 0), undefined)
+  assert.equal(transact(p, 'oracleSet', 2 * 4 + 2, 0), '神谕之选 · 传说 · 猎影星环　Lv.70')
+  assert.equal(transact(p, 'oracleSet', 0, 0), '没有待选的套装件')
+  const ring = p.bag.at(-1)
+  assert.deepEqual(
+    [ring.slot, ring.set, ring.tier, ring.level, ring.lock, ring.a.length],
+    [2, 2, 3, 70, true, 8],
+  )
+  transact(p, 'salvageAll', 0, 0)
+  assert.ok(p.bag.includes(ring))
+  assert.equal(transact(p, 'inscribe', ring.id, 0), '铭刻完成 · 星环归入猎影套装')
+  assert.equal(p.sigil[2], 2)
+  // 神话件要四张残页。
+  assert.equal(transact(p, 'oracleMyth', 5 * 4 + 1, 0), '预言残页不足 4 张')
+  p.boon.pages = mythPages + 1
+  assert.match(transact(p, 'oracleMyth', 5 * 4 + 1, 0), /^神谕之选 · 神话 · 壁垒护符　Lv\.70$/)
+  const charm = p.bag.at(-1)
+  assert.deepEqual([charm.slot, charm.set, charm.tier, p.boon.pages], [5, 1, 4, 1])
+  assert.ok(charm.a.every((grade, at) => at % 2 === 0 || grade >= 80))
+  // 背包满了而且全是上锁的：不发，待选的也不扣。
+  p.boon.sets = 1
+  p.bag = Array.from({ length: room(p) }, (_, i) => ({
+    id: 500 + i,
+    slot: 0,
+    level: 1,
+    tier: 4,
+    lock: true,
+  }))
+  assert.match(transact(p, 'oracleSet', 0, 0), /背包已满/)
+  assert.equal(p.boon.sets, 1)
 })

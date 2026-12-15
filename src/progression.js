@@ -43,13 +43,16 @@ import {
   openChest,
   chestOpened,
   openWeekChest,
+  corridorReward,
+  pickBoonMat,
   passTier,
   passReward,
   claimPass,
   sweep,
 } from './economy.js'
-import { ensureStory, claimChapter, claimGift } from './story.js'
-export { offers, tierReward } from './economy.js'
+import { ensureStory, claimChapter, claimGift, pickBoonGear } from './story.js'
+import { starBonus } from './guild.js'
+export { offers, tierReward, corridorReward } from './economy.js'
 
 export const levelCap = 100
 export const rerollLevel = 18
@@ -58,7 +61,8 @@ export const xpGoal = (l) => Math.round(40 + 6 * l * l + 0.001 * l ** 4)
 const ensure = (p) => ensureStory(ensureCompanions(ensureEconomy(ensureGear(p))))
 export function stats(p) {
   if (!p.daily || p.gifts === undefined) ensure(p) // 旧存档第一次被读到时补齐新字段
-  const b = merge(gearBonus(p), companionBonus(p))
+  // 星图是星盟里唯一进战斗的东西。不在星盟里的人 p.starmap 全是 0。
+  const b = merge(merge(gearBonus(p), companionBonus(p)), starBonus(p))
   // mods 是给战斗用的技能修正，现在只有六件套会给。战斗端会把越界的值截回合法范围。
   return { ...attributes(p.level, b), gold: b.gold, xp: b.xp, drop: b.drop, mods: skillMods(p) }
 }
@@ -393,6 +397,14 @@ const single = {
     const got = openWeekChest(p, i)
     return i > 3 ? undefined : got ? '周常宝箱 · ' + describe(got) : '周常任务完成数不足或已领取'
   },
+  // 神谕回廊。奖励平时由战斗那边在通过第 4、8、12 间时调 corridorReward 发；
+  // oracleClaim 是同一件事的手动入口，按本周最好成绩补发，发过的不会再发。
+  oracleClaim: (p, i) => (i ? undefined : corridorReward(p) || '没有可以领取的回廊奖励'),
+  // i = 0、1、2：灵魄、驭印、光羽
+  oracleMat: (p, i) => pickBoonMat(p, i),
+  // i = 部位 × 4 + 套装
+  oracleSet: (p, i) => pickBoonGear(p, i, false),
+  oracleMyth: (p, i) => pickBoonGear(p, i, true),
 }
 export const actions = Object.keys(single)
 export function transact(p, type, i, now) {

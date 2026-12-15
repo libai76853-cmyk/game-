@@ -4,7 +4,7 @@
 import { icon } from './icons.js'
 import { armory, slotPage, claimButton, tierText, emblems } from './gear-ui.js'
 import { stats, rewards, forgePlan, mission, blessLeft } from './progression.js'
-import { slots, sets, qualities, setCounts, equipmentPlan } from './equipment.js'
+import { slots, sets, qualities, setCounts, setAt, equipmentPlan } from './equipment.js'
 import { chapters, chapterDone, weakest, gifts, giftReady } from './story.js'
 import {
   pets,
@@ -47,6 +47,12 @@ import {
   weekChestReady,
   weekPick,
   weekPicks,
+  corridorTiers,
+  corridorBest,
+  corridorPaid,
+  boonPick,
+  boonNames,
+  mythPages,
 } from './economy.js'
 
 const num = (n) => n.toLocaleString('en-US')
@@ -81,7 +87,9 @@ function tabs(current, p) {
       (r.boxes ? 1 : 0) +
       giftReady(p) +
       weekChestReady(p, 0) +
-      weekChestReady(p, 1),
+      weekChestReady(p, 1) +
+      oracleOwed(p) +
+      p.boon.mats,
     pass: r.free - p.free + r.paid - p.paid,
   }
   return (
@@ -262,6 +270,93 @@ function weekly(p, btn) {
   )
 }
 
+// 神谕回廊：成绩由战斗那边记在 p.weekly.corridor，这里只管按档发奖和让玩家挑。
+const oracleOwed = (p) =>
+  corridorTiers.filter((tier, n) => n >= corridorPaid(p) && corridorBest(p) >= tier.rooms).length
+const boonText = ({ rooms, stone, ...boons }) =>
+  [
+    stone ? '洗炼石 × ' + stone : '',
+    ...Object.keys(boons).map((k) => boonNames[k] + ' × ' + boons[k]),
+  ]
+    .filter(Boolean)
+    .join('　')
+function oracle(p, btn) {
+  const best = corridorBest(p),
+    paid = corridorPaid(p)
+  const rows = corridorTiers
+    .map(
+      (tier, n) =>
+        `<div class="task ${n < paid ? 'done' : ''}"><span>通过第 ${tier.rooms} 间</span><small>${boonText(tier)}</small><b>${n < paid ? '已发放' : best >= tier.rooms ? '待领取' : ''}</b></div>`,
+    )
+    .join('')
+  const { mats: m, sets: g, pages: n } = p.boon
+  return (
+    `<h3>神谕回廊　本周最好成绩 ${best} / ${corridorTiers.at(-1).rooms} 间</h3><div class="tasks">${rows}</div>` +
+    (oracleOwed(p)
+      ? line('gift', '回廊奖励待领取', '本周已经打到的档位还没有发放', btn('oracleClaim', '领取'))
+      : '') +
+    (m
+      ? line(
+          'gift',
+          '自选伙伴材料　' + m + ' 份',
+          '每份 ' + boonPick + ' 个，三种里挑一种',
+          `<div class="stack">${weekPicks.map((key, j) => btn('oracleMat', matNames[key], j)).join('')}</div>`,
+        )
+      : '') +
+    (g
+      ? line(
+          'gift',
+          '自选传说套装件　' + g + ' 件',
+          '指定部位和套装，按挑选时的等级生成。可以直接穿，也可以铭刻到部位上',
+          btn('oracleGear', '去挑选'),
+        )
+      : '') +
+    (n
+      ? line(
+          'gem',
+          '预言残页　' + n + ' / ' + mythPages,
+          '每周通关十二间得一张，' + mythPages + ' 张换一件自选神话套装件',
+          btn('oracleMythic', '去兑换', 0, n < mythPages),
+        )
+      : '') +
+    `<p>每周三次，按最好的一次发奖，每档每周一次。待选的奖励不过期，想等升级以后再挑也可以。</p>`
+  )
+}
+// 自选套装件：四套各一行，六个部位各一个按钮。
+function oraclePick(p, mythic, btn) {
+  const back = `<div class="bottom">${btn('quest', '返回日常')}</div>`
+  const left = mythic ? Math.floor(p.boon.pages / mythPages) : p.boon.sets
+  if (!left)
+    return (
+      `<p class="empty">${mythic ? '预言残页不足 ' + mythPages + ' 张。' : '没有待选的套装件。'}</p>` +
+      back
+    )
+  const counts = setCounts(p)
+  const level = p.level + (p.summit >> 1)
+  const rows = sets
+    .map(
+      (set, id) =>
+        `<h3>${set.name}套装　已有 ${counts[id]} / 6</h3>` +
+        `<p class="idle">${set.bonus.map((_, t) => 2 + 2 * t + ' 件 ' + tierText(set, t)).join('<br>')}</p>` +
+        `<div class="picks">${slots
+          .map((name, slot) =>
+            btn(
+              mythic ? 'oracleMyth' : 'oracleSet',
+              name + (setAt(p, slot) === id ? ' ✓' : ''),
+              slot * sets.length + id,
+            ),
+          )
+          .join('')}</div>`,
+    )
+    .join('')
+  return (
+    `<div class="bless"><strong>${mythic ? '神话' : '传说'}套装件　还能挑 ${left} 件</strong>
+      <small>现在挑会生成 Lv.${level} 的装备（角色等级 + 王座层数的一半），带锁进背包。打 ✓ 的部位已经属于这一套。${mythic ? '每件消耗 ' + mythPages + ' 张预言残页，现有 ' + p.boon.pages + ' 张。' : ''}</small></div>` +
+    rows +
+    back
+  )
+}
+
 function daily(p, { btn, locked }) {
   const perk = perks(p)
   const left = blessLeft(p)
@@ -305,6 +400,7 @@ function daily(p, { btn, locked }) {
     ) +
     `<h3>每日任务　活跃度 ${points} / 100</h3><div class="tasks">${list}</div><div class="chests">${boxes}</div>` +
     weekly(p, btn) +
+    oracle(p, btn) +
     `<h3>秘境与王座</h3>` +
     line(
       'boss',
@@ -425,6 +521,14 @@ slots.forEach((name, i) => {
     html: (p, c) => c.wallet + mats(p) + slotPage(p, i, c.btn, c.locked),
   }
 })
+pages.oracleGear = {
+  title: '神谕之选 · 传说套装件',
+  html: (p, c) => c.wallet + oraclePick(p, false, c.btn),
+}
+pages.oracleMythic = {
+  title: '神谕之选 · 神话套装件',
+  html: (p, c) => c.wallet + oraclePick(p, true, c.btn),
+}
 const wide = Object.keys(pages)
   .map((key) => `#panel[data-page='${key}']`)
   .join(',')
@@ -440,6 +544,8 @@ ${wide}{width:min(640px,94vw)}
 .chip.on{color:#83ffbd;border-color:#83ffbd66}
 .stack{display:flex;flex-direction:column;gap:.3em;flex-shrink:0}
 .stack .small{padding:.36em .7em}
+.picks{display:grid;grid-template-columns:repeat(6,1fr);gap:.3em;margin:.2em 0 .6em}
+.picks .small{padding:.5em 0}
 .row em{font-style:normal;font-size:.88em;color:#9fb1cb;flex-shrink:0}
 .row em.live,.live{color:#83ffbd}
 #content p.idle{color:#8f9db4}

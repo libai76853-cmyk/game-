@@ -2,7 +2,7 @@
 // 章节的门槛是照着探针里轻度玩家的进度定的，所以它同时是一张路线图。
 import { mint, reserve, sets, slots, setCounts, strength, itemName } from './equipment.js'
 import { petLevel, pets } from './companions.js'
-import { grant, describe } from './economy.js'
+import { grant, describe, mythPages } from './economy.js'
 
 const tierWorn = (p) => Math.max(-1, ...p.outfit.map((item) => item?.tier ?? -1))
 const least = (p) => Math.min(...slots.map((_, i) => p.gear[i] || 0))
@@ -155,6 +155,25 @@ export function claimChapter(p, set, random) {
   p.chapter++
   const got = [describe(grant(p, { ...c.reward })), extra].filter(Boolean).join('　')
   return '第 ' + p.chapter + ' 章「' + c.name + '」完成 · ' + got
+}
+
+// 神谕回廊的自选装备：玩家选部位和套装，当场生成一件，等级按这一刻的角色等级和王座层数算。
+// 传说件消耗一次待选；神话件消耗 4 张预言残页。i = 部位 × 套装数 + 套装。
+// 发下去就上锁，免得被一键分解吃掉。它可以穿，也可以拿去铭刻。
+export function pickBoonGear(p, i, mythic, random) {
+  const slot = Math.floor(i / sets.length),
+    set = i % sets.length
+  if (!slots[slot]) return
+  if (mythic ? p.boon.pages < mythPages : !p.boon.sets)
+    return mythic ? '预言残页不足 ' + mythPages + ' 张' : '没有待选的套装件'
+  if (!reserve(p)) return full
+  const item = mint(p, slot, mythic ? 4 : 3, p.level + (p.summit >> 1), random)
+  item.set = set
+  item.lock = true
+  p.bag.push(item)
+  if (mythic) p.boon.pages -= mythPages
+  else p.boon.sets--
+  return '神谕之选 · ' + (mythic ? '神话' : '传说') + ' · ' + itemName(item) + '　Lv.' + item.level
 }
 
 // 新手七日：累计登录到第几天，就能领到第几份。不要求连续，也不会过期。

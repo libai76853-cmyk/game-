@@ -4,11 +4,14 @@
 //   node tools/pacing.mjs --days 30   只看前 30 天
 //   node tools/pacing.mjs --runs 5    每项多跑几次取平均（默认 2）
 //   node tools/pacing.mjs --sources   再打印最后一天的攻击和生命各来自哪里
-//   node tools/pacing.mjs --income    再打印整段时间里金币、经验、锻晶、星钻各从哪个渠道来
+//   node tools/pacing.mjs --income    再打印整段时间里金币、经验、锻晶、星钻和四种材料各从哪个渠道来
+//   node tools/pacing.mjs --focus 2   自选的伙伴材料全投一条线（0 灵魄 1 驭印 2 光羽），默认补最低的那条
+//   node tools/pacing.mjs --no-corridor  不打神谕回廊，用来看回廊的奖励带来多少
 //   node tools/pacing.mjs --seed 7    换一组随机数（默认 1）；--seed 0 每次都不一样
 //
 // 机器人只会这几件事：开自动战斗、每 20 秒按一次「一键养成」、按固定策略花星钻、
-// 领主线和周常奖励（自选套装一律选裁决）、为了完成任务洗几次词条、（可选）完美闪避。
+// 领主线和周常奖励（自选套装一律选裁决）、为了完成任务洗几次词条、（可选）完美闪避、
+// 每周打三次神谕回廊（预言随便选），挑回廊给的自选奖励。
 // 它不走位、不手动放技能、不挑词条，所以结果是「几乎不操作」的下限。
 // 翡翠林海是纯操作的小游戏，和数值无关，探针不模拟，直接按设定的星数结算。
 // 战斗里有随机数（暴击、掉落、词条）。种子固定时，同一份代码每次跑出的数字完全一样；
@@ -18,10 +21,11 @@
 import { World, profile, stats, transact, away } from '../src/world.js'
 import { trialReward, blessLeft } from '../src/progression.js'
 import { inMeteor } from '../src/sovereign.js'
-import { DAY, perks, stock, offers, weekChestReady, weeklyDone } from '../src/economy.js'
-import { chapterDone } from '../src/story.js'
+import { corridorMode, corridorProgress, weeklyLimit } from '../src/corridor.js'
+import { DAY, perks, stock, offers, weekChestReady, weeklyDone, mythPages } from '../src/economy.js'
+import { chapterDone, weakest } from '../src/story.js'
 import { petLevel, activePet, companionBonus } from '../src/companions.js'
-import { gearBonus, resonance } from '../src/equipment.js'
+import { gearBonus, resonance, setAt, slots, sets } from '../src/equipment.js'
 
 const DT = 0.05 // 与服务端一致：每秒 20 次
 const GROW_EVERY = 20
@@ -34,6 +38,8 @@ const SOURCES = process.argv.includes('--sources')
 const INCOME = process.argv.includes('--income')
 const DAYS = arg('days', 90)
 const SEED = arg('seed', 1)
+const FOCUS = arg('focus', -1)
+const CORRIDOR = !process.argv.includes('--no-corridor')
 // mulberry32。模拟里所有的随机数都来自 Math.random，换掉它就能重放同一局。
 function seeded(seed) {
   return () => {
@@ -60,11 +66,13 @@ function during(name, fn) {
     channel = outer
   }
 }
+const wallet = ['gold', 'xp', 'ore', 'gems']
+const pouch = ['stone', 'soul', 'crest', 'plume']
 function ledger(p) {
   const book = { spent: {} }
-  for (const key of ['gold', 'xp', 'ore', 'gems']) {
-    let value = p[key]
-    Object.defineProperty(p, key, {
+  const watch = (owner, key) => {
+    let value = owner[key]
+    Object.defineProperty(owner, key, {
       enumerable: true,
       get: () => value,
       set(next) {
@@ -77,6 +85,8 @@ function ledger(p) {
       },
     })
   }
+  for (const key of wallet) watch(p, key)
+  for (const key of pouch) watch(p.bank, key)
   return book
 }
 
@@ -169,6 +179,33 @@ export function fortress(p, t0 = 0) {
   return { ...world.trial.result, t, seconds: t - t0 }
 }
 
+// 神谕回廊打一次，真的打。进场属性是统一的，所以走多远只看打法和选牌，和养成无关。
+// 预言三选一随便选。成绩由战斗那边记在 p.weekly.corridor 上。
+export function corridor(p, skilled, t0 = 0) {
+  const world = new World(corridorMode)
+  const a = world.add('bot', p, true, t0)
+  if (!a) return { t: t0, rooms: 0 }
+  const trial = world.trial
+  let t = t0
+  while (!trial.result && t < t0 + 600) {
+    if (trial.offers) {
+      const i = trial.offers[Math.floor(Math.random() * trial.offers.length)]
+      world.input(a, { t: 'prophecy', i, room: trial.cleared }, t)
+    }
+    if (skilled && !a.cd[4] && !a.dead && !world.delay) {
+      const meteor = trial.zones.some((z) => z.left <= 0.3 && inMeteor(z, a))
+      const swing = world.mobs.some(
+        (m) => m.wind > 0 && m.wind <= 0.3 && Math.hypot(m.tx - a.x, m.tz - a.z) <= m.r,
+      )
+      if (meteor || swing) world.input(a, { t: 'skill', i: 4 }, t)
+    }
+    world.tick(DT, t)
+    t += DT
+    world.events.length = 0
+  }
+  return { t, rooms: trial.cleared }
+}
+
 // 花星钻的固定策略：先买契约，时间多的玩家再买神佑时间，剩下的轮流买四种养成材料。
 // 始终留 100 星钻不花。
 function spend(p, t, persona) {
@@ -207,11 +244,34 @@ function tasks(p, t) {
     if (p.chapter === n) break
   }
   transact(p, 'weekly', 0, t)
-  if (weekChestReady(p, 1)) {
-    const on = activePet(p)
-    const lines = [on < 0 ? 0 : petLevel(p, on), p.mount, p.wing]
-    transact(p, 'weekly', 1 + lines.indexOf(Math.min(...lines)), t)
+  if (weekChestReady(p, 1)) transact(p, 'weekly', 1 + line(p), t)
+  during('回廊', () => oracle(p, t))
+}
+// 自选的伙伴材料给哪条线：默认补等级最低的，--focus 时全投一条。
+function line(p) {
+  if (FOCUS >= 0) return FOCUS
+  const on = activePet(p)
+  const lines = [on < 0 ? 0 : petLevel(p, on), p.mount, p.wing]
+  return lines.indexOf(Math.min(...lines))
+}
+// 回廊的奖励。战斗那边接上自动发放以前，机器人自己点「领取」。
+// 套装件：哪个部位还不是裁决就要哪个部位的，拿到就铭刻；六个部位都是了，就要最弱的那个部位的，当装备穿。
+function oracle(p, t) {
+  transact(p, 'oracleClaim', 0, t)
+  while (p.boon.mats && transact(p, 'oracleMat', line(p), t));
+  const gear = (action) => {
+    const open = slots.findIndex((_, slot) => setAt(p, slot) !== 0)
+    const slot = open < 0 ? weakest(p) : open
+    const before = p.bag.length
+    transact(p, action, slot * sets.length, t)
+    if (p.bag.length === before) return false
+    const item = p.bag.at(-1)
+    if (open >= 0 && p.sigil[slot] !== 0 && p.bank.stone >= 3) transact(p, 'inscribe', item.id, t)
+    else transact(p, 'lock', item.id, t) // 解锁，交给一键穿戴和一键分解
+    return true
   }
+  while (p.boon.sets && gear('oracleSet'));
+  while (p.boon.pages >= mythPages && gear('oracleMyth'));
 }
 
 // 一个玩家的一天：上线领离线收益 → 秘境 → 王座扫荡和讨伐 → 圣坛打完神佑时间 → 下线。
@@ -241,6 +301,12 @@ export function playDay(p, d, persona) {
     p.last = t
     t = climb(p, persona.skilled, t).t
   })
+  // 回廊一周三次，机器人在每周头一天打完。
+  while (CORRIDOR && corridorProgress(p).runs < weeklyLimit) {
+    const run = corridor(p, persona.skilled, t)
+    if (run.t === t) break
+    t = run.t
+  }
   // 圣坛分两段量：神佑时间之内的一段人人都有，之后追加的一段只有时间多的玩家有。
   const fight = during('圣坛（神佑）', () => altar(p, 3600, { t0: t, untilBlessed: true }))
   t = fight.t
@@ -259,6 +325,7 @@ export function playDay(p, d, persona) {
     morePace: more?.pace ?? 0,
     moreDeaths: more ? (more.deaths / more.minutes) * 10 : 0,
     earned: p.gems - gems,
+    rooms: corridorProgress(p).best,
   }
 }
 
@@ -360,7 +427,7 @@ function journey(persona) {
 
 // 账本打印成「渠道 | 各资源占比」。渠道按金币从多到少排。
 function income(book, p) {
-  const keys = ['gold', 'xp', 'ore', 'gems']
+  const keys = [...wallet, ...pouch]
   const names = Object.keys(book).filter((name) => name !== 'spent')
   const total = Object.fromEntries(
     keys.map((key) => [key, names.reduce((sum, name) => sum + (book[name][key] || 0), 0)]),
@@ -377,7 +444,7 @@ function income(book, p) {
   const c = p.claims
   const pct = (part, key) => ((part / (total[key] || 1)) * 100).toFixed(1) + '%'
   return [
-    '渠道 | 金币 | 经验 | 锻晶 | 星钻',
+    '渠道 | 金币 | 经验 | 锻晶 | 星钻 | 洗炼石 | 灵魄 | 驭印 | 光羽',
     ...lines,
     '合计 | ' + sum(total),
     '花掉 | ' + sum(book.spent),
@@ -432,6 +499,7 @@ const growth = [
   ['特权', (f) => f('vip')],
   ['主线', (f) => f('chapter')],
   ['周常', (f) => f('weekly', 1)],
+  ['回廊', (f) => f('rooms', 1) + ' 间'],
 ]
 const daily = [
   ['上线分钟', (f) => f('minutes')],

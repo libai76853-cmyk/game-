@@ -114,13 +114,14 @@ const grade = (tier, random) => {
 
 // 套装：史诗以上的装备有机会带套装标记。2 / 4 / 6 件各生效一档，效果累加。
 // 六件那一档除了属性还可以改一个技能（skill）。mods 的键和取值范围由 src/combat.js 的 skillRules 规定。
-// worth 是这个效果在自动战斗里大约值多少总伤害，照着一轮技能循环的伤害构成算的（见 02-equipment.md），
-// 只用来算战力和装备评分，好让一键穿戴知道六件套值得留。
+// worth 是这个效果在自动战斗里大约值多少总伤害，只用来算战力和装备评分，好让一键穿戴知道六件套值得留。
+// 裁决和猎影的数是战斗那边用固定输入量出来的（scripts/combat-bench.mjs，第 5 轮）。
+// 壁垒的效果要手动闪避才有，自动战斗里是 0；整场王座里熟练的人约 +3%，见 02-equipment.md。
 export const sets = [
   {
     name: '裁决',
     bonus: [{ atkPct: 0.08 }, { mult: 0.3 }, { crit: 0.05 }],
-    skill: { text: '连斩第四段伤害 +30%', mods: { finisherPct: 0.3 }, worth: 0.07 },
+    skill: { text: '连斩第四段伤害 +30%', mods: { finisherPct: 0.3 }, worth: 0.06 },
   },
   {
     name: '壁垒',
@@ -130,7 +131,7 @@ export const sets = [
   {
     name: '猎影',
     bonus: [{ crit: 0.04 }, { mult: 0.25 }, { crit: 0.06 }],
-    skill: { text: '碎冰伤害 +35%', mods: { shatterPct: 0.35 }, worth: 0.07 },
+    skill: { text: '碎冰伤害 +35%', mods: { shatterPct: 0.35 }, worth: 0.055 },
   },
   { name: '丰饶', bonus: [{ gold: 0.1 }, { xp: 0.08 }, { drop: 0.2, gold: 0.1 }] },
 ]

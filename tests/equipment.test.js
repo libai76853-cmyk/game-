@@ -92,9 +92,9 @@ test('set pieces count at two, four and six, and one touch will not break a fini
   assert.ok(Math.abs(full.atkPct - 0.08) < 1e-9)
   assert.ok(Math.abs(full.mult - (45 * 0.0013 + 0.3)) < 1e-9)
   assert.ok(Math.abs(full.crit - (45 * 0.0003 + 0.05)) < 1e-9)
-  // 六件那一档还改一个技能。它折成 7% 伤害算进战力，少一件就没有了。
+  // 六件那一档还改一个技能。它折成 6% 伤害算进战力，少一件就没有了。
   assert.deepEqual(stats(p).mods, { finisherPct: 0.3 })
-  assert.equal(full.skill, 0.07)
+  assert.equal(full.skill, 0.06)
   p.outfit[5] = piece(5, undefined)
   assert.ok(Math.abs(gearBonus(p).crit - 45 * 0.0003) < 1e-9)
   assert.equal(gearBonus(p).skill, 0)
