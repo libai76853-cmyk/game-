@@ -1,10 +1,11 @@
-// 养成面板：装备、伙伴、日常、契约、商店、特权。
+// 养成面板：主线、装备、伙伴、日常、契约、商店、特权。
 // main.js 只需要三件事：panel(key) 先查 pages；点击时把 actions 里的名字原样发给服务端；
 // 结算界面显示 result.text。其余都在这里，样式也在这里（见文件末尾）。
 import { icon } from './icons.js'
-import { armory, slotPage, claimButton } from './gear-ui.js'
+import { armory, slotPage, claimButton, bonusText, emblems } from './gear-ui.js'
 import { stats, rewards, forgePlan, mission, blessLeft } from './progression.js'
-import { slots, equipmentPlan } from './equipment.js'
+import { slots, sets, qualities, setCounts, equipmentPlan } from './equipment.js'
+import { chapters, chapterDone, weakest, gifts, giftReady } from './story.js'
 import {
   pets,
   mounts,
@@ -40,6 +41,12 @@ import {
   passReward,
   seasonDays,
   sweepReward,
+  weeklies,
+  weeklyDone,
+  weekChests,
+  weekChestReady,
+  weekPick,
+  weekPicks,
 } from './economy.js'
 
 const num = (n) => n.toLocaleString('en-US')
@@ -54,6 +61,7 @@ const mats = (p) =>
   `<div class="mats">洗炼石 ${num(p.bank.stone)}　灵魄 ${num(p.bank.soul)}　驭印 ${num(p.bank.crest)}　光羽 ${num(p.bank.plume)}</div>`
 
 const tabNames = [
+  ['story', '主线'],
   ['forge', '装备'],
   ['allies', '伙伴'],
   ['quest', '日常'],
@@ -66,7 +74,14 @@ function tabs(current, p) {
   const dots = {
     forge: equipmentPlan(p).upgrades + forgePlan(p).count,
     allies: nurturePlan(p).count,
-    quest: r.claims - p.claims + (r.boxes ? 1 : 0),
+    story: chapterDone(p),
+    quest:
+      r.claims -
+      p.claims +
+      (r.boxes ? 1 : 0) +
+      giftReady(p) +
+      weekChestReady(p, 0) +
+      weekChestReady(p, 1),
     pass: r.free - p.free + r.paid - p.paid,
   }
   return (
@@ -164,6 +179,89 @@ function allies(p, { btn, locked }) {
   )
 }
 
+const task = (name, have, need, tail = '') =>
+  `<div class="task ${have >= need ? 'done' : ''}"><span>${name}</span><small>${need === 1 ? (have ? '已达成' : '未达成') : Math.min(have, need) + ' / ' + need}</small>${tail}</div>`
+
+function story(p, { btn, locked }) {
+  const n = p.chapter
+  const c = chapters[n]
+  const prize = (ch) =>
+    describe(ch.reward) +
+    (ch.sigil !== undefined ? '　自选' + slots[ch.sigil] + '套装印记' : '') +
+    (ch.mythic ? '　神话装备一件' : '')
+  const road = chapters
+    .map(
+      (ch, i) =>
+        `<div class="task ${i < n ? 'done' : ''}"><span>第 ${i + 1} 章　${ch.name}</span><small>${prize(ch)}</small><b>${i < n ? '已完成' : i === n ? '进行中' : ''}</b></div>`,
+    )
+    .join('')
+  if (!c)
+    return (
+      `<div class="bless"><strong>主线已全部完成</strong><small>十章都走完了。之后的目标在王座的层数、词条的成色和每个赛季的契约里。</small></div>` +
+      `<h3>全部章节</h3><div class="tasks">${road}</div>`
+    )
+  const met = c.goals.filter((g) => g.of(p) >= g.need).length
+  const done = met === c.goals.length
+  const goals = c.goals.map((g) => task(g.text, g.of(p), g.need)).join('')
+  let claim
+  if (c.sigil === undefined)
+    claim = `<div class="take"><span>本章奖励　${prize(c)}${c.mythic ? '（补在最弱的' + slots[weakest(p)] + '上）' : ''}</span>${btn('chapter', '领取', 0, locked || !done)}</div>`
+  else {
+    const counts = setCounts(p)
+    const now = p.sigil[c.sigil]
+    claim =
+      `<h3>本章奖励　${describe(c.reward)}　再选一套，把它的印记刻在${slots[c.sigil]}上</h3>` +
+      sets
+        .map((set, id) =>
+          line(
+            emblems[c.sigil],
+            set.name +
+              '　已有 ' +
+              counts[id] +
+              ' / 6' +
+              (now === id ? '　' + slots[c.sigil] + '现在就是这套' : ''),
+            set.bonus.map((b, t) => 2 + 2 * t + ' 件 ' + bonusText(b)).join('<br>'),
+            btn('chapter', '选这套', id, locked || !done),
+          ),
+        )
+        .join('')
+  }
+  return (
+    `<div class="bless"><strong>第 ${n + 1} 章　${c.name}　${met} / ${c.goals.length}</strong>${bar(met, c.goals.length)}
+      <small>${done ? '目标全部达成，可以领取了。' : '做完四个目标领取本章奖励。'}${c.sigil !== undefined ? '印记刻在部位上，以后换装备不会丢。' : c.mythic ? '神话装备在领取时按当时的等级和王座层数生成，早做完晚领不吃亏。' : ''}</small></div>` +
+    `<div class="tasks">${goals}</div>` +
+    claim +
+    `<h3>全部章节</h3><div class="tasks">${road}</div>`
+  )
+}
+
+const matNames = { soul: '灵魄', crest: '驭印', plume: '光羽' }
+function weekly(p, btn) {
+  const done = weeklyDone(p)
+  const rows = weeklies.map((q) => task(q.name, q.of(p), q.goal)).join('')
+  const box = (n) => {
+    const { at, ...reward } = weekChests[n]
+    const opened = (p.weekly.got >> n) & 1
+    const ready = weekChestReady(p, n)
+    const action = opened
+      ? '<em>已领取</em>'
+      : n
+        ? `<div class="stack">${weekPicks.map((key, j) => btn('weekly', matNames[key], j + 1, !ready)).join('')}</div>`
+        : btn('weekly', '领取', 0, !ready)
+    return line(
+      'gift',
+      '周宝箱　完成 ' + at + ' 个任务',
+      describe(reward) + (n ? '　再选一种伙伴材料 × ' + weekPick : ''),
+      action,
+    )
+  }
+  return (
+    `<h3>周常任务　完成 ${done} / ${weeklies.length}</h3><div class="tasks">${rows}</div>` +
+    box(0) +
+    box(1)
+  )
+}
+
 function daily(p, { btn, locked }) {
   const perk = perks(p)
   const left = blessLeft(p)
@@ -191,6 +289,14 @@ function daily(p, { btn, locked }) {
     `<div class="bless"><strong>今日神佑　${clock(left)} / ${clock(total)}</strong>${bar(left, total)}
       <small>${left ? '神佑期间战斗收益全额。' : dusk ? '神佑已用完，进入余晖：收益两成，还剩 ' + clock(dusk) + '。' : '今天的神佑和余晖都用完了，明早 5 点恢复。'}收益按战斗时间结算，和击杀数无关。</small></div>` +
     claimButton(p, btn) +
+    (p.gifts < gifts.length
+      ? line(
+          'gift',
+          '新手七日　第 ' + (p.gifts + 1) + ' 天',
+          describe(gifts[p.gifts]) + '　累计登录 ' + p.days + ' 天，登录到第几天就能领第几份',
+          btn('gift', giftReady(p) ? '领取' : '明日再来', 0, !giftReady(p)),
+        )
+      : '') +
     line(
       'sword',
       '圣坛悬赏　累计击败 ' + num(m.target) + ' 名敌人',
@@ -198,6 +304,7 @@ function daily(p, { btn, locked }) {
       btn('claim', '领取', 0, locked || p.kills < m.target),
     ) +
     `<h3>每日任务　活跃度 ${points} / 100</h3><div class="tasks">${list}</div><div class="chests">${boxes}</div>` +
+    weekly(p, btn) +
     `<h3>秘境与王座</h3>` +
     line(
       'boss',
@@ -211,7 +318,7 @@ function daily(p, { btn, locked }) {
       `翡翠林海 ${runs(1)} / ${perk.runs}（驭印）　熔火要塞 ${runs(2)} / ${perk.runs}（灵魄）<br>次数用完后仍可挑战，只记录成绩。王座每层都是首通奖励，不限次数。`,
       btn('journey', '前往'),
     ) +
-    `<p>每天 05:00 重置。没领的活跃宝箱会在重置时自动入账。</p>`
+    `<p>每天 05:00 重置，周常每周一 05:00 重置。没领的宝箱会在重置时自动入账，周宝箱没选的材料三种平分。</p>`
   )
 }
 
@@ -304,6 +411,7 @@ const page = (key, title, body) => ({
   html: (p, ctx) => tabs(key, p) + body(p, ctx),
 })
 export const pages = {
+  story: page('story', '主线', (p, c) => c.wallet + story(p, c)),
   forge: page('forge', '装备与锻造', (p, c) => armory(p, c.wallet + mats(p), c.btn, c.locked)),
   allies: page('allies', '宠物 · 坐骑 · 翅膀', (p, c) => c.wallet + allies(p, c)),
   quest: page('quest', '日常', (p, c) => c.wallet + daily(p, c)),
@@ -322,7 +430,7 @@ const wide = Object.keys(pages)
   .join(',')
 const css = `
 ${wide}{width:min(640px,94vw)}
-.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:.3em;margin:.7em 0 .2em}
+.tabs{display:grid;grid-template-columns:repeat(7,1fr);gap:.25em;margin:.7em 0 .2em}
 .tabs button{position:relative;padding:.5em 0;border:1px solid #ddaf6c55;background:#0e182f;color:#c9d4e6;font-weight:600}
 .tabs .on{background:linear-gradient(#ffeab7,#ce9657);color:#432912;border-color:#dcb87e}
 .tabs i{position:absolute;top:.28em;right:.34em;width:.5em;height:.5em;border-radius:50%;background:#ff6b6b;box-shadow:0 0 .4em #ff6b6b}

@@ -1,5 +1,5 @@
 // 装备规则：部位、品质、词条、套装、评分。不依赖其他模块。
-// 强化属于部位，词条和套装属于装备本身：换装不丢强化，但词条要重新养。
+// 强化和套装印记属于部位，词条属于装备本身：换装不丢强化和印记，但词条要重新养。
 export const slots = ['圣剑', '胸甲', '星环', '头冠', '战靴', '护符']
 export const slotStat = ['攻击', '生命', '暴击', '生命', '生命', '攻击']
 export const qualities = [
@@ -123,18 +123,25 @@ export const sets = [
 const setChance = [0, 0, 0.25, 0.4, 1]
 export const itemName = (item) =>
   (item.set === undefined ? qualities[item.tier].prefix : sets[item.set].name) + slots[item.slot]
-export function setCounts(outfit) {
+// 套装按部位数。部位上铭刻了印记就按印记算，没有就看穿着的那件自带的套装。
+export const setAt = (p, i, outfit = p.outfit) => p.sigil?.[i] ?? outfit[i]?.set
+export function setCounts(p, outfit = p.outfit) {
   const counts = sets.map(() => 0)
-  for (const item of outfit) if (item && item.set !== undefined) counts[item.set]++
+  for (let i = 0; i < slots.length; i++) {
+    const id = setAt(p, i, outfit)
+    if (id !== undefined) counts[id]++
+  }
   return counts
 }
 
 export function ensureGear(p) {
   p.outfit ??= []
   p.gear ??= []
+  p.sigil ??= []
   for (let i = 0; i < slots.length; i++) {
     p.outfit[i] ??= null
     p.gear[i] ??= 0
+    p.sigil[i] ??= null
   }
   p.bag ??= []
   p.summit ??= 0
@@ -159,7 +166,7 @@ export function gearBonus(p, outfit = p.outfit) {
     merge(b, perStrength[i], strength(item))
     for (let k = 0; k < affixesOf(item); k++) b[affixes[item.a[2 * k]].key] += affixValue(item, k)
   }
-  setCounts(outfit).forEach((n, id) => {
+  setCounts(p, outfit).forEach((n, id) => {
     for (let t = 0; t < 3; t++) if (n >= 2 + 2 * t) merge(b, sets[id].bonus[t])
   })
   const r = resonance(p)
@@ -248,6 +255,23 @@ export function toggleLock(p, id) {
   return item
 }
 
+// 铭刻：把背包里一件套装装备的套装刻到它的部位上。装备消失，印记留在部位上，以后换装不丢。
+// 想换一套，就拿另一套的同部位装备再刻一次。
+export const inscribeCost = 3
+export const canInscribe = (p, item) => item.set !== undefined && p.sigil[item.slot] !== item.set
+export function inscribe(p, id) {
+  const at = p.bag.findIndex((item) => item.id === id)
+  const item = p.bag[at]
+  if (!item || item.set === undefined) return
+  if (!canInscribe(p, item)) return slots[item.slot] + '已经铭刻了' + sets[item.set].name + '印记'
+  if (p.bank.stone < inscribeCost) return '铭刻需要 ' + inscribeCost + ' 颗洗炼石'
+  p.bank.stone -= inscribeCost
+  p.bag.splice(at, 1)
+  p.ore += salvageValue(item)
+  p.sigil[item.slot] = item.set
+  return '铭刻完成 · ' + slots[item.slot] + '归入' + sets[item.set].name + '套装'
+}
+
 export const rerollCost = (item) => ({ stone: 1 + item.tier, gold: 400 * (1 + item.tier) })
 // 洗炼：只重掷选中的那一条，其余不动。新词条不会和这件装备上的其他词条重复。
 export function reroll(p, slot, k, random = Math.random) {
@@ -272,21 +296,31 @@ export function mint(p, slot, tier, level, random = Math.random) {
   if (random() < setChance[tier]) item.set = Math.floor(random() * sets.length)
   return item
 }
+const worst = (spare) =>
+  spare.reduce((a, b) => (strength(a) + 10 * a.tier <= strength(b) + 10 * b.tier ? a : b))
+function recycle(p, item) {
+  p.bag.splice(p.bag.indexOf(item), 1)
+  p.ore += salvageValue(item)
+  p.bank.stone += salvageStone(item)
+  return salvageValue(item)
+}
 // 背包满了以后先保住每个部位的最佳候选，回收评分最低的未上锁备用装备。
 export function stow(p, item) {
   p.bag.push(item)
   let recycled = 0
   if (p.bag.length > room(p)) {
     const { spare } = equipmentPlan(p)
-    const worst = spare.length
-      ? spare.reduce((a, b) => (strength(a) + 10 * a.tier <= strength(b) + 10 * b.tier ? a : b))
-      : item
-    p.bag.splice(p.bag.indexOf(worst), 1)
-    recycled = salvageValue(worst)
-    p.ore += recycled
-    p.bank.stone += salvageStone(worst)
+    recycled = recycle(p, spare.length ? worst(spare) : item)
   }
   return { item, recycled }
+}
+// 给任务奖励用：发下去的装备不能转眼被回收。背包满了先腾一格，腾不出来就不发。
+export function reserve(p) {
+  if (p.bag.length < room(p)) return true
+  const { spare } = equipmentPlan(p)
+  if (!spare.length) return false
+  recycle(p, worst(spare))
+  return true
 }
 
 // 什么时候掉由 progression.js 的 settle 决定，这里只决定掉什么。

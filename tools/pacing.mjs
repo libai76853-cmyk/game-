@@ -1,19 +1,21 @@
 // 节奏探针：不开浏览器，直接用 src/ 里的战斗模拟回答「一个角色多快会走到哪里」。
 //
-//   node tools/pacing.mjs             第一次上线 + 两种玩家各 90 天，约半分钟
+//   node tools/pacing.mjs             第一次上线 + 两种玩家各 90 天，约一分钟
 //   node tools/pacing.mjs --days 30   只看前 30 天
 //   node tools/pacing.mjs --runs 5    每项多跑几次取平均（默认 2）
 //   node tools/pacing.mjs --sources   再打印最后一天的攻击和生命各来自哪里
 //
-// 机器人只会四件事：开自动战斗、每 20 秒按一次「一键养成」、按固定策略花星钻、
-// （可选）完美闪避。它不走位、不手动放技能，所以结果是「几乎不操作」的下限。
+// 机器人只会这几件事：开自动战斗、每 20 秒按一次「一键养成」、按固定策略花星钻、
+// 领主线和周常奖励（自选套装一律选裁决）、为了完成任务洗几次词条、（可选）完美闪避。
+// 它不走位、不手动放技能、不挑词条，所以结果是「几乎不操作」的下限。
 // 翡翠林海是纯操作的小游戏，和数值无关，探针不模拟，直接按设定的星数结算。
 // 战斗里有随机数（暴击、掉落、词条），每次运行的数字会有小幅波动。
 
 import { World, profile, stats, transact, away } from '../src/world.js'
 import { trialReward, blessLeft } from '../src/progression.js'
 import { inMeteor } from '../src/sovereign.js'
-import { DAY, perks, stock, offers } from '../src/economy.js'
+import { DAY, perks, stock, offers, weekChestReady, weeklyDone } from '../src/economy.js'
+import { chapterDone } from '../src/story.js'
 import { petLevel, activePet, companionBonus } from '../src/companions.js'
 import { gearBonus, resonance } from '../src/equipment.js'
 
@@ -108,6 +110,36 @@ function spend(p, t, persona) {
   for (let round = 0; round < 3; round++) for (const i of [5, 6, 7, 4]) buy(i)
 }
 
+// 主线、七日礼、周宝箱：能领就领。洗炼只为完成任务（主线要 1 次，周常每周 5 次），
+// 每次重掷身上成色最低的那一条。周宝箱的材料补给等级最低的那条伙伴线。
+function errands(p, t) {
+  transact(p, 'gift', 0, t)
+  while (p.level >= 18 && (!p.rerolls || p.weekly.rerolls < 5)) {
+    let pick = -1,
+      low = 101
+    p.outfit.forEach((item, slot) => {
+      for (let k = 0; item && 2 * k < item.a.length; k++)
+        if (item.a[2 * k + 1] < low) [low, pick] = [item.a[2 * k + 1], slot * 4 + k]
+    })
+    const stones = p.bank.stone
+    if (pick < 0) break
+    transact(p, 'reroll', pick, t)
+    if (p.bank.stone === stones) break
+  }
+  while (chapterDone(p)) {
+    const n = p.chapter
+    transact(p, 'chapter', 0, t)
+    if (p.chapter === n) break
+  }
+  transact(p, 'weekly', 0, t)
+  if (weekChestReady(p, 1)) {
+    const on = activePet(p)
+    const lines = [on < 0 ? 0 : petLevel(p, on), p.mount, p.wing]
+    transact(p, 'weekly', 1 + lines.indexOf(Math.min(...lines)), t)
+  }
+  transact(p, 'grow', 0, t)
+}
+
 // 一个玩家的一天：上线领离线收益 → 秘境 → 王座扫荡和讨伐 → 圣坛打完神佑时间 → 下线。
 export function playDay(p, d, persona) {
   const t0 = d * DAY + 12 * 3600
@@ -115,6 +147,7 @@ export function playDay(p, d, persona) {
   const gems = p.gems
   away(p, t)
   transact(p, 'grow', 0, t)
+  errands(p, t)
   spend(p, t, persona)
   for (let i = 0; i < perks(p).runs; i++) {
     p.last = t
@@ -135,6 +168,7 @@ export function playDay(p, d, persona) {
   const pace = ((p.kills - kills) / (t - start)) * 60
   if (persona.extra) t = altar(p, persona.extra * 60, { t0: t }).t
   transact(p, 'grow', 0, t)
+  errands(p, t)
   p.last = t
   return { minutes: (t - t0) / 60, pace, deaths: fight.deaths, earned: p.gems - gems }
 }
@@ -152,14 +186,12 @@ function sources(p) {
   const bare = p.outfit.map((item) => item && { ...item, a: [], set: undefined })
   const plain = p.outfit.map((item) => item && { ...item, set: undefined })
   const minus = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] - b[k]]))
-  const forge = gearBonus({ ...p, outfit: none })
+  const blank = { ...p, gear: zero, sigil: [] }
+  const forge = gearBonus({ ...p, outfit: none, sigil: [] })
   const echo = 0.03 * resonance(p)
-  const body = gearBonus({ ...p, gear: zero }, bare)
-  const affix = minus(gearBonus({ ...p, gear: zero }, plain), body)
-  const set = minus(
-    gearBonus({ ...p, gear: zero }, p.outfit),
-    gearBonus({ ...p, gear: zero }, plain),
-  )
+  const body = gearBonus(blank, bare)
+  const affix = minus(gearBonus(blank, plain), body)
+  const set = minus(gearBonus({ ...p, gear: zero }), gearBonus(blank, plain))
   const pet = companionBonus({ ...p, mount: 0, wing: 0 })
   const mount = minus(companionBonus({ ...p, wing: 0 }), pet)
   const wing = minus(companionBonus({ ...p, mount: 0 }), pet)
@@ -217,6 +249,8 @@ function journey(persona) {
         mount: p.mount,
         wing: p.wing,
         vip: perks(p).level,
+        chapter: p.chapter,
+        weekly: weeklyDone(p),
         gems: p.gems,
         gold: p.gold,
         ore: p.ore,
@@ -261,7 +295,7 @@ function report() {
   for (const persona of personas) {
     console.log(`\n== ${persona.name} ==`)
     console.log(
-      '天数 | 等级 | 战力 | 攻击 | 生命 | 暴击 | 王座 | 圣坛波 | 强化 | 宠/骑/翼 | 特权 | 上线分钟 | 击杀/分 | 圣坛死亡 | 当日星钻 | 结余星钻 | 结余金币 | 结余锻晶',
+      '天数 | 等级 | 战力 | 攻击 | 生命 | 暴击 | 王座 | 圣坛波 | 强化 | 宠/骑/翼 | 特权 | 主线 | 周常 | 上线分钟 | 击杀/分 | 圣坛死亡 | 当日星钻 | 结余星钻 | 结余金币 | 结余锻晶',
     )
     const rows = journey(persona)
     for (const [d, rs] of rows) {
@@ -279,6 +313,8 @@ function report() {
           '+' + f('forge'),
           `${f('pet')}/${f('mount')}/${f('wing')}`,
           f('vip'),
+          f('chapter'),
+          f('weekly', 1),
           f('minutes'),
           f('pace'),
           f('deaths'),

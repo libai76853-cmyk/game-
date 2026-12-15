@@ -11,7 +11,18 @@ import {
   levelCap,
   mission,
 } from '../src/progression.js'
-import { DAY, dayOf, perks, vipLevel, activity, stock, touch, passTier } from '../src/economy.js'
+import {
+  DAY,
+  dayOf,
+  weekOf,
+  weeklyDone,
+  perks,
+  vipLevel,
+  activity,
+  stock,
+  touch,
+  passTier,
+} from '../src/economy.js'
 
 const solo = (p) => ({ a: { p }, world: { players: new Map([[1, 0]]) } })
 // 每隔 gap 秒击杀一次，持续 seconds 秒。
@@ -148,4 +159,75 @@ test('the shop has daily limits, spending raises privilege, privilege only buys 
   p.last = 1
   assert.deepEqual(away(p, 1e6), { minutes: 840, gold: 840 * 7, ore: 140 })
   assert.equal(stock(p, 0), 5)
+})
+
+test('weekly tasks count through the week, pay two chests and reset on Monday at 05:00', () => {
+  // 1970-01-05 是周一。北京时间周一 05:00 = UTC 周日 21:00。
+  const monday = 4 * DAY - 3 * 3600
+  assert.equal(weekOf(dayOf(monday - 1)), weekOf(dayOf(monday)) - 1)
+  assert.equal(weekOf(dayOf(monday)), weekOf(dayOf(monday + 7 * DAY - 1)))
+  const p = profile('a')
+  const now = monday + 1000 * 7 * DAY + 3600
+  p.last = now
+  touch(p, now)
+  assert.equal(weeklyDone(p), 0)
+  assert.equal(transact(p, 'weekly', 0, now), '周常任务完成数不足或已领取')
+  // 王座五层、要塞三星五次：两个任务。二星的林海不算。
+  for (let floor = 1; floor <= 5; floor++) trialReward(p, 3, true, 1, floor)
+  for (let n = 0; n < 5; n++) trialReward(p, 2, true, 3)
+  for (let n = 0; n < 5; n++) trialReward(p, 1, true, 2)
+  assert.deepEqual([p.weekly.floors, p.weekly.fort, p.weekly.forest, weeklyDone(p)], [5, 5, 0, 2])
+  assert.deepEqual(p.stars, [0, 2, 3, 1])
+  const gems = p.gems,
+    stone = p.bank.stone
+  assert.match(transact(p, 'weekly', 0, now), /周常宝箱 · 星钻 \+50　洗炼石 \+4/)
+  assert.equal(transact(p, 'weekly', 0, now), '周常任务完成数不足或已领取')
+  assert.equal(transact(p, 'weekly', 2, now), '周常任务完成数不足或已领取')
+  assert.deepEqual([p.gems, p.bank.stone], [gems + 50, stone + 4])
+  // 再完成两个：林海三星五次，洗炼五次（洗炼成功才算）。
+  for (let n = 0; n < 5; n++) trialReward(p, 1, true, 3)
+  p.level = 18
+  p.outfit[0] = { id: 50, slot: 0, level: 10, tier: 0, a: [0, 60] }
+  p.bank.stone = 4
+  p.gold = 100000
+  for (let n = 0; n < 6; n++) transact(p, 'reroll', 0, now)
+  assert.deepEqual([p.weekly.rerolls, p.rerolls, p.bank.stone], [4, 4, 0])
+  p.bank.stone = 1
+  transact(p, 'reroll', 0, now)
+  assert.equal(weeklyDone(p), 4)
+  const crest = p.bank.crest
+  assert.equal(transact(p, 'weekly', 4, now), undefined)
+  assert.match(transact(p, 'weekly', 2, now), /星钻 \+100　洗炼石 \+6　驭印 \+30/)
+  assert.equal(p.bank.crest, crest + 30)
+  assert.equal(transact(p, 'weekly', 1, now), '周常任务完成数不足或已领取')
+  // 下周一：计数清零，上周的记录（最高星数、累计洗炼）还在。
+  touch(p, now + 7 * DAY)
+  assert.deepEqual(p.weekly, { chests: 0, floors: 0, fort: 0, forest: 0, rerolls: 0, got: 0 })
+  assert.deepEqual([p.stars[1], p.rerolls], [3, 5])
+})
+
+test('weekly chests left unopened are banked at the reset, materials split three ways', () => {
+  const p = profile('a')
+  const now = 1000 * 7 * DAY + 4 * DAY + 3600
+  touch(p, now)
+  p.weekly = { chests: 25, floors: 5, fort: 5, forest: 5, rerolls: 0, got: 0 }
+  const gems = p.gems
+  touch(p, now + 7 * DAY)
+  assert.equal(p.gems, gems + 150)
+  assert.deepEqual(p.bank, { stone: 10, soul: 10, crest: 10, plume: 10 })
+  assert.equal(p.weekly.got, 0)
+})
+
+test('opening activity chests feeds the weekly count, by hand or with one touch', () => {
+  const p = profile('a')
+  const now = 1000 * 7 * DAY + 4 * DAY + 3600
+  touch(p, now)
+  p.daily.bless = 600
+  p.daily.bosses = 5
+  assert.equal(activity(p), 45)
+  transact(p, 'chest', 0, now)
+  assert.equal(p.weekly.chests, 1)
+  transact(p, 'claimAll', 0, now)
+  assert.equal(p.weekly.chests, 2)
+  assert.equal(p.act, 40)
 })

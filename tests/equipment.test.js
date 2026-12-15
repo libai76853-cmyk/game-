@@ -12,6 +12,8 @@ import {
   resonance,
   rerollCost,
   slots,
+  setCounts,
+  inscribeCost,
 } from '../src/equipment.js'
 
 // 可复现的随机数。
@@ -197,4 +199,39 @@ test('a v0.3 save keeps its level and gear, and its items can be worn and locked
   assert.equal(p.outfit[1].id, 3)
   // 新掉落的装备接着旧编号往下排。
   assert.equal(mint(p, 0, 1, 10).id, 5)
+})
+
+test('inscribing spends the set piece and three stones, and the mark outlives the gear', () => {
+  const p = profile('a')
+  p.outfit = slots.map((_, slot) => ({ id: 10 + slot, slot, level: 20, tier: 1, a: [] }))
+  p.bag = [
+    { id: 30, slot: 1, level: 5, tier: 2, a: [], set: 1 },
+    { id: 31, slot: 3, level: 5, tier: 2, a: [], set: 1 },
+    { id: 32, slot: 1, level: 5, tier: 2, a: [], set: 1 },
+    { id: 33, slot: 1, level: 5, tier: 2, a: [] },
+  ]
+  assert.equal(transact(p, 'inscribe', 30, 0), '铭刻需要 ' + inscribeCost + ' 颗洗炼石')
+  assert.equal(transact(p, 'inscribe', 33, 0), undefined)
+  assert.equal(transact(p, 'inscribe', 77, 0), undefined)
+  p.bank.stone = 7
+  const hp = stats(p).max,
+    ore = p.ore
+  assert.equal(transact(p, 'inscribe', 30, 0), '铭刻完成 · 胸甲归入壁垒套装')
+  assert.equal(transact(p, 'inscribe', 31, 0), '铭刻完成 · 头冠归入壁垒套装')
+  assert.deepEqual(p.sigil, [null, 1, null, 1, null, null])
+  assert.deepEqual(setCounts(p), [0, 2, 0, 0])
+  assert.equal(p.bank.stone, 1)
+  assert.equal(p.ore, ore + 10)
+  assert.equal(p.bag.length, 2)
+  assert.equal(stats(p).max, Math.round(hp * 1.12))
+  // 同一个部位同一套不能再刻；换一套可以，旧印记被盖掉。
+  p.bank.stone = 3
+  assert.equal(transact(p, 'inscribe', 32, 0), '胸甲已经铭刻了壁垒印记')
+  assert.equal(p.bank.stone, 3)
+  p.bag.push({ id: 34, slot: 1, level: 5, tier: 3, a: [], set: 0 })
+  assert.equal(transact(p, 'inscribe', 34, 0), '铭刻完成 · 胸甲归入裁决套装')
+  assert.deepEqual(setCounts(p), [1, 1, 0, 0])
+  // 换掉胸甲，印记还在。一键穿戴也不受印记影响。
+  p.outfit[1] = { id: 40, slot: 1, level: 60, tier: 3, a: [] }
+  assert.deepEqual(setCounts(p), [1, 1, 0, 0])
 })

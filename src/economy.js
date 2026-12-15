@@ -1,4 +1,4 @@
-// 长线经济的日历和表：换日、每日计数、特权、每日任务、赛季契约、商店、扫荡。
+// 长线经济的日历和表：换日、每日计数、特权、每日和周常任务、赛季契约、商店、扫荡。
 // 这里不碰等级和战斗属性，那些在 progression.js。所有时间都是「秒」，由调用方传入。
 export const DAY = 86400
 const SHIFT = 3 * 3600 // UTC 21:00，也就是北京时间 05:00 换日
@@ -155,11 +155,46 @@ export const chests = [
 export const chestPoints = 20
 export const chestReward = ({ at, ...reward }) => reward
 export const chestReady = (p, i) => activity(p) >= chests[i].at && !((p.daily.chests >> i) & 1)
+// 开一个活跃宝箱顺带发生的事：契约点和周常计数。一键领取也走这里。
+export function chestOpened(p) {
+  p.act += chestPoints
+  p.weekly.chests++
+}
 export function openChest(p, i) {
   if (!chests[i] || !chestReady(p, i)) return
   p.daily.chests |= 1 << i
-  p.act += chestPoints
+  chestOpened(p)
   return grant(p, chestReward(chests[i]))
+}
+
+// ── 周常任务 ─────────────────────────────────────────────────────
+// 每周一 05:00 重置。五个任务，完成两个开第一个周宝箱，完成四个开第二个。
+// 第二个宝箱里的伙伴材料由玩家选一种。
+export const weekOf = (day) => Math.floor((day + 3) / 7)
+export const weeklies = [
+  { name: '开启 25 个活跃宝箱', goal: 25, of: (p) => p.weekly.chests },
+  { name: '陨星王座推进 5 层', goal: 5, of: (p) => p.weekly.floors },
+  { name: '熔火要塞三星通关 5 次', goal: 5, of: (p) => p.weekly.fort },
+  { name: '翡翠林海三星通关 5 次', goal: 5, of: (p) => p.weekly.forest },
+  { name: '洗炼 5 次', goal: 5, of: (p) => p.weekly.rerolls },
+]
+export const weeklyDone = (p) => weeklies.filter((q) => q.of(p) >= q.goal).length
+export const weekChests = [
+  { at: 2, gems: 50, stone: 4 },
+  { at: 4, gems: 100, stone: 6 },
+]
+export const weekPick = 30
+export const weekPicks = ['soul', 'crest', 'plume']
+export const weekChestReady = (p, n) =>
+  weeklyDone(p) >= weekChests[n].at && !((p.weekly.got >> n) & 1)
+// i = 0 开第一个周宝箱；1、2、3 开第二个，并分别选灵魄、驭印、光羽。
+export function openWeekChest(p, i) {
+  const n = i ? 1 : 0
+  if (i > weekPicks.length || !weekChestReady(p, n)) return
+  const { at, ...reward } = weekChests[n]
+  if (n) reward[weekPicks[i - 1]] = weekPick
+  p.weekly.got |= 1 << n
+  return grant(p, reward)
 }
 
 // ── 赛季契约 ─────────────────────────────────────────────────────
@@ -221,10 +256,14 @@ export const fresh = () => ({
   buys: offers.map(() => 0),
   chests: 0,
 })
+export const freshWeek = () => ({ chests: 0, floors: 0, fort: 0, forest: 0, rerolls: 0, got: 0 })
 export function ensureEconomy(p) {
   p.day ??= 0
   p.days ??= 0
   p.daily ??= fresh()
+  p.week ??= 0
+  p.weekly ??= freshWeek()
+  p.stars ??= [0, 0, 0, 0]
   p.bank ??= { stone: 0, soul: 0, crest: 0, plume: 0 }
   p.wins ??= [0, 0, 0, 0]
   p.vip ??= 0
@@ -241,8 +280,19 @@ export function touch(p, now) {
   if (!Number.isFinite(now)) return
   const day = dayOf(now)
   if (day <= p.day) return
-  // 昨天没开的活跃宝箱自动入账；赛季结束时没领的契约奖励也一样。
+  // 昨天没开的活跃宝箱自动入账；周宝箱和赛季结束时没领的契约奖励也一样。
   for (let i = 0; i < chests.length; i++) openChest(p, i)
+  if (weekOf(day) !== p.week) {
+    openWeekChest(p, 0)
+    // 没来得及选材料的，三种平分。
+    if (weekChestReady(p, 1)) {
+      const { at, ...reward } = weekChests[1]
+      for (const key of weekPicks) reward[key] = weekPick / weekPicks.length
+      grant(p, reward)
+    }
+    p.week = weekOf(day)
+    p.weekly = freshWeek()
+  }
   if (seasonOf(day) !== p.season) {
     while (claimPass(p, false));
     while (claimPass(p, true));

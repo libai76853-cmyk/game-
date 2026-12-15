@@ -15,6 +15,7 @@ import {
   wear,
   toggleLock,
   reroll,
+  inscribe,
   itemName,
 } from './equipment.js'
 import {
@@ -39,20 +40,23 @@ import {
   chestReward,
   chestPoints,
   openChest,
+  chestOpened,
+  openWeekChest,
   passTier,
   passReward,
   claimPass,
   sweep,
 } from './economy.js'
+import { ensureStory, claimChapter, claimGift } from './story.js'
 export { offers, tierReward } from './economy.js'
 
 export const levelCap = 100
 export const rerollLevel = 18
 // 四次方项只在高等级起作用，用来把满级推到重度玩家的两个月以后。探针给出每一天的实际等级。
 export const xpGoal = (l) => Math.round(40 + 6 * l * l + 0.001 * l ** 4)
-const ensure = (p) => ensureCompanions(ensureEconomy(ensureGear(p)))
+const ensure = (p) => ensureStory(ensureCompanions(ensureEconomy(ensureGear(p))))
 export function stats(p) {
-  if (!p.daily) ensure(p) // 旧存档第一次被读到时补齐新字段
+  if (!p.daily || p.gifts === undefined) ensure(p) // 旧存档第一次被读到时补齐新字段
   const b = merge(gearBonus(p), companionBonus(p))
   return { ...attributes(p.level, b), gold: b.gold, xp: b.xp, drop: b.drop }
 }
@@ -168,6 +172,9 @@ export function trialReward(p, mode, win, stars, floor = 0) {
   touch(ensure(p), p.last)
   if (!win) return { ore: 0, gems: 0, text: '' }
   p.wins[mode]++
+  p.stars[mode] = Math.max(p.stars[mode], stars)
+  if (mode === 3) p.weekly.floors++
+  else if (stars >= 3) p.weekly[mode === 1 ? 'forest' : 'fort']++
   const paid = mode === 3 || p.daily.runs[mode] < perks(p).runs
   p.daily.runs[mode]++
   if (!paid) return { ore: 0, gems: 0, text: '今日奖励次数已用完 · 仅记录成绩' }
@@ -224,7 +231,7 @@ function claimAll(p) {
   p.claims = claims
   p.free = free
   p.paid = paid
-  for (let i = 0; i < chests.length; i++) if ((boxes >> i) & 1) p.act += chestPoints
+  for (let i = 0; i < chests.length; i++) if ((boxes >> i) & 1) chestOpened(p)
   p.daily.chests |= boxes
   return { count, text: describe(total) }
 }
@@ -349,7 +356,13 @@ const single = {
   reroll(p, i) {
     if (i >= slots.length * 4) return
     if (p.level < rerollLevel) return '角色 ' + rerollLevel + ' 级开放洗炼'
-    return reroll(p, i >> 2, i & 3)
+    const stones = p.bank.stone
+    const note = reroll(p, i >> 2, i & 3)
+    if (p.bank.stone < stones) {
+      p.rerolls++
+      p.weekly.rerolls++
+    }
+    return note
   },
   // i = 装备编号
   wear(p, i) {
@@ -360,10 +373,20 @@ const single = {
     const item = toggleLock(p, i)
     return item && (item.lock ? '已上锁 · ' : '已解锁 · ') + itemName(item)
   },
+  // i = 背包里那件套装装备的编号
+  inscribe: (p, i) => inscribe(p, i),
   petFeed: (p, i) => (i < pets.length ? feedPet(p, i) : undefined),
   petPick: (p, i) => (i < pets.length ? pickPet(p, i) : undefined),
   mountFeed: (p, i) => (i ? undefined : feedMount(p)),
   wingFeed: (p, i) => (i ? undefined : feedWing(p)),
+  // i = 选哪一套
+  chapter: (p, i) => claimChapter(p, i),
+  gift: (p, i) => (i ? undefined : claimGift(p)),
+  // i = 0 第一个周宝箱；1–3 第二个周宝箱并选材料
+  weekly(p, i) {
+    const got = openWeekChest(p, i)
+    return i > 3 ? undefined : got ? '周常宝箱 · ' + describe(got) : '周常任务完成数不足或已领取'
+  },
 }
 export const actions = Object.keys(single)
 export function transact(p, type, i, now) {
