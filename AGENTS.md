@@ -16,7 +16,7 @@
 
 | 归属 | 文件 |
 |---|---|
-| Claude | `src/equipment.js` `src/companions.js` `src/economy.js` `src/progression.js` `src/gear-ui.js` `src/growth-ui.js` `tools/pacing.mjs` `tests/economy.test.js` `tests/equipment.test.js` `tests/companions.test.js` `tests/progression.test.js` `docs/design/` |
+| Claude | `src/equipment.js` `src/companions.js` `src/economy.js` `src/story.js` `src/progression.js` `src/gear-ui.js` `src/growth-ui.js` `tools/pacing.mjs` `tests/economy.test.js` `tests/equipment.test.js` `tests/companions.test.js` `tests/story.test.js` `tests/progression.test.js` `docs/design/` |
 | Codex | `src/` 里其余所有文件、`server.js`、`index.html`、`scripts/`、其余测试、`README.md` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
@@ -52,7 +52,7 @@ Codex 负责架构和整合，所以 Claude 的模块怎么接进游戏，最后
 
 ```bash
 npm test                 # 规则测试
-node tools/pacing.mjs    # 节奏探针：模拟两种玩家各 90 天，约 40 秒
+node tools/pacing.mjs    # 节奏探针：模拟两种玩家各 90 天，约一分钟
 ```
 
 改了经济或战斗数值的提交，在说明里写上探针的哪一行从多少变成了多少。战斗数值（怪物血量、伤害、波次）改了以后，探针里「王座」「击杀/分」「圣坛死亡」三列会动，「等级」「强化」两列不该动；如果动了，说明经济和战斗又耦合上了，请在回合文件里提出来。
