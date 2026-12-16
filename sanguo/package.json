@@ -1,0 +1,11 @@
+{
+  "name": "jiuzhou-liezhen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "balance": "node tools/balance.mjs"
+  }
+}

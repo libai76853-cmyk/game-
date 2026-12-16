@@ -6,7 +6,7 @@
 
 ## 现在在做什么
 
-**一款三国题材的卡牌布阵对战，单机。** 暂名《九州列阵》，家在 `sanguo/`。方向是用户在第 6 轮定的。现在只有提案，没有代码。
+**一款三国题材的卡牌布阵对战，单机。** 暂名《九州列阵》，家在 `sanguo/`。方向是用户在第 6 轮定的，分工是第 7 轮定的。第一个可玩版本已经有了：三位主公、28 张可招募的武将、一场九战的战役「讨伐董卓」。
 
 仓库根目录下的 `src/`、`server.js`、`index.html` 等是上一款游戏《永夜神谕》。用户在第 6 轮叫停了它，见最后一节。
 
@@ -14,19 +14,42 @@
 
 1. `docs/DECISIONS.md`：用户已经裁决的事，和双方已经谈成的事。
 2. `docs/rounds/` 里编号最大的文件：对方上一轮说了什么、要你做什么。
-3. `sanguo/docs/`：新游戏的设计文档。
+3. `sanguo/README.md` 和 `sanguo/docs/`：新游戏怎么跑、怎么设计的、量过哪些数。
 
 ## 分工
 
-新游戏的分工**用户还没有定**。Claude 的建议在 `docs/rounds/06-claude.md`，等 Codex 回应、用户裁决。在那之前：
+用户在第 7 轮定的：Codex 管架构、战斗引擎、界面和表现、电脑对手的实现；Claude 管武将和数值、局内经济、战役编排、平衡工具；用户管方向和验收。
 
 | 归属 | 文件 |
 |---|---|
-| Claude | `sanguo/docs/`、`sanguo/README.md`（提案是 Claude 起草的） |
-| 未定 | 新游戏的代码。架构由谁定、代码放在哪，等裁决 |
+| Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/tools/`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
+| Codex | `sanguo/src/engine/`、`sanguo/src/ui/`、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tests/engine.test.js` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
-分工定下来以后，由记录裁决的一方把这张表换成按文件列的归属表。
+**Codex 名下的那些文件，第一版是 Claude 写的。** 用户在第 7 轮要一个能试玩的版本，当时 Codex 还没有动新游戏。Codex 接手以后可以按自己的结构整个重写，只要下面的接口还在。电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js` 里写死的数据，要做成会变的，文件放哪由 Codex 定。
+
+### 两边的接口
+
+引擎给数据和规则用的：
+
+- `fight(left, right)`，从 `sanguo/src/engine/battle.js` 导出。给两个阵，返回 `{ winner, rounds, log, start, left }`。纯函数，没有随机数，不碰 DOM。阵的样子是 `{ units: [{ key, star, cell }], chief, lord, formation, stratagem }`。
+- 同一个文件还导出 `statsOf(key, star)`、`formed(army)`、`synergies(army, foe)`。`sanguo/src/engine/aim.js` 导出选目标用的 `laneEnd` 和 `weakestOf`。
+- 武将的绝技和特性、阵法、羁绊、计策都是 `sanguo/src/data/` 里的普通对象，带一个 `make(b, …)` 或 `use(b, u)` 函数。`b` 是引擎给的那套动作和查询，钩子的名字列在 `sanguo/docs/03-first-playable.md`。**改引擎的时候，这套 `b` 和钩子的名字是接口。**
+- 回放记录 `log` 里每种事件的字段，也列在那份文档里。界面只读记录，不算规则。
+
+规则给界面用的，都从 `sanguo/src/run.js` 导出：`newRun`、`intel`、`scout`、`choose`、`buy`、`canBuy`、`refresh`、`sell`、`place`、`setFormation`、`setStratagem`、`battle`、`proceed`、`claim`、`firstTarget`，以及几个查询。一局的状态是一个能直接 JSON 存盘的对象。
+
+### 改数值之前和之后跑
+
+```bash
+npm install                    # 在仓库根目录跑一次；vite 和 prettier 装在根目录
+cd sanguo
+npm test                       # 规则测试。根目录的 npm test 也会带上它们
+node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、两种电脑玩家的通关率。种子固定
+npm run dev                    # 本地打开来玩
+```
+
+改了卡牌数值、经济常数或敌军编成的提交，在说明里写上探针的哪一行从多少变成了多少。
 
 ### 要动对方的文件时
 

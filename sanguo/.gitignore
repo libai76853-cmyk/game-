@@ -1,0 +1,4 @@
+# 根目录的 .gitignore 忽略所有叫 data 的目录（那是旧游戏的存档库）。
+# 这里的 src/data 是卡牌和战役数据，要进仓库。
+!src/data/
+dist/
