@@ -8,6 +8,8 @@
 
 **一款三国题材的卡牌布阵对战，单机。** 暂名《九州列阵》，家在 `sanguo/`。方向是用户在第 6 轮定的，分工是第 7 轮定的。第一个可玩版本已经有了：三位主公、28 张可招募的武将、一场九战的战役「讨伐董卓」。
 
+**用户在第 8 轮试玩后定的要求：先照顾手机，第一次玩的人不读规则也要能玩下去。** 用户的原话是「做的很难玩」，问下去是看不懂、在手机上玩的。所以现在有一位一步一步教的军师，界面按手机竖屏排。改界面的时候这两条是验收标准，做法写在 `sanguo/docs/04-onboarding.md`。
+
 仓库根目录下的 `src/`、`server.js`、`index.html` 等是上一款游戏《永夜神谕》。用户在第 6 轮叫停了它，见最后一节。
 
 ## 先读这三样
@@ -23,10 +25,10 @@
 | 归属 | 文件 |
 |---|---|
 | Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/tools/`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
-| Codex | `sanguo/src/engine/`、`sanguo/src/ui/`、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tests/engine.test.js` |
+| Codex | `sanguo/src/engine/`、`sanguo/src/ui/`（包括军师 `guide.js` 和战后点评 `review.js`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
-**Codex 名下的那些文件，第一版是 Claude 写的。** 用户在第 7 轮要一个能试玩的版本，当时 Codex 还没有动新游戏。Codex 接手以后可以按自己的结构整个重写，只要下面的接口还在。电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js` 里写死的数据，要做成会变的，文件放哪由 Codex 定。
+**Codex 名下的那些文件，到现在都是 Claude 写的。** 用户在第 7 轮要一个能试玩的版本，第 8 轮要它在手机上看得懂，两次 Codex 都还没有动新游戏。Codex 接手以后可以按自己的结构整个重写，只要下面的接口还在，并且上面那两条验收标准还过得去。电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js` 里写死的数据，要做成会变的，文件放哪由 Codex 定。
 
 ### 两边的接口
 
@@ -39,13 +41,17 @@
 
 规则给界面用的，都从 `sanguo/src/run.js` 导出：`newRun`、`intel`、`scout`、`choose`、`buy`、`canBuy`、`refresh`、`sell`、`place`、`setFormation`、`setStratagem`、`battle`、`proceed`、`claim`、`firstTarget`，以及几个查询。一局的状态是一个能直接 JSON 存盘的对象。
 
+军师用的也在 `run.js`：`counsel(state)` 按顺序给出现在该做的事（上阵、招人、代摆、换一批、开战），不改状态；`muster(state)` 让营帐里的人上场；`array(state)` 是「军师代摆」；`seat(state, key)` 给一张卡找个位置。**该做什么由规则算，怎么说由界面定**：界面的 `guide.js` 只把 `counsel` 的结果说成一句话。
+
+回放那边多了一个口子：`createReplay(el, result, { speed, onEnd, onStep })`，每放完一条记录叫一次 `onStep(e, who)`，返回 Promise 的话回放等它。战斗里停下来讲解靠的是这个。
+
 ### 改数值之前和之后跑
 
 ```bash
 npm install                    # 在仓库根目录跑一次；vite 和 prettier 装在根目录
 cd sanguo
 npm test                       # 规则测试。根目录的 npm test 也会带上它们
-node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、两种电脑玩家的通关率。种子固定
+node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、四种电脑玩家的通关率。种子固定
 npm run dev                    # 本地打开来玩
 ```
 

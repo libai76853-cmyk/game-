@@ -23,7 +23,9 @@ const gauge = (u) =>
   `<span class="hpn">${u.hp}</span><span class="hp"><i style="width:100%"></i><b style="width:0"></b></span><span class="pips">${'<i></i>'.repeat(u.need)}</span><span class="tags"></span>`
 
 // el：{ mine, foe, round, tick, log } 五个容器。返回一个控制器。
-export function createReplay(el, result, { speed = 1, onEnd } = {}) {
+// onStep(e, who)：每放完一条记录叫一次。它返回一个 Promise 的话，回放等它完了再往下放
+// （讲解就是这么停下来的）。who(id) 给出那个人：{ key, side, chief, node… }。跳到结果时不叫。
+export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
   let paused = false
   let skipping = false
   let stopped = false
@@ -224,6 +226,7 @@ export function createReplay(el, result, { speed = 1, onEnd } = {}) {
     for (const e of result.log) {
       if (stopped) return
       await step(e)
+      if (onStep && !skipping && !stopped) await onStep(e, (id) => units.get(id))
     }
     if (!stopped) onEnd?.()
   })()

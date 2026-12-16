@@ -15,7 +15,7 @@ export const economy = {
   scouts: 3,
   maxStar: 3,
   // 第几战能上阵几个人（统率）
-  command: [3, 3, 4, 4, 5, 5, 6, 6, 6],
+  command: [3, 4, 4, 4, 5, 5, 6, 6, 6],
   // 招贤馆出一到四品的权重，按幕
   odds: [
     [55, 35, 10, 0],
@@ -107,7 +107,7 @@ export const encounters = {
         u('huaxiong', 1, 2),
         u('xl_archer', 3),
         u('xl_archer', 5),
-        u('huzhen', 0, 2),
+        u('huzhen', 0),
         u('xl_sage', 7),
       ],
     },

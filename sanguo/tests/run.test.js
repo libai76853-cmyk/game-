@@ -222,3 +222,116 @@ test('第一下打谁：和战斗里真打的一样；没看清的弓兵目标�
   R.scout(t, 'huzhen')
   assert.equal(typeof R.firstTarget(t, 0, quan.cell), 'number')
 })
+
+// ── 替新手省事的几个帮手：自动找位置、让营帐里的人上阵、军师代摆、军师的建议 ──
+test('自动找位置：阵法缺的格子优先，其次按兵种；没空格是 null', () => {
+  const s = start()
+  s.battle = 1 // 这一战能上 4 人
+  // 长蛇阵（中路三格）已经站满，枪兵去前排，弓兵去后排
+  assert.equal(R.seat(s, 'zhangfei'), 0)
+  assert.equal(R.seat(s, 'huangzhong'), 6)
+  // 阵上缺了一格，新来的先补那一格
+  const zhou = s.roster.find((u) => u.key === 'zhoucang')
+  R.place(s, zhou.id, null)
+  assert.equal(R.seat(s, 'huangzhong'), 1)
+  for (let c = 0; c < 9; c++)
+    if (!s.roster.some((u) => u.cell === c))
+      s.roster.push({ id: 90 + c, key: 'zhangfei', star: 1, cell: c })
+  assert.equal(R.seat(s, 'huangzhong'), null)
+})
+test('让营帐里的人上阵：贵的先上，上满为止', () => {
+  const s = start()
+  s.battle = 1
+  s.grain = 20
+  stock(s, 'zhoucang', 'guanyu', 'huangzhong')
+  // 先把场上占满之外再买三个：一个周仓会和场上的合成二星，另两个进营帐
+  R.buy(s, 0)
+  R.buy(s, 1)
+  R.buy(s, 2)
+  assert.equal(R.field(s).length, 3)
+  assert.equal(R.bench(s).length, 2)
+  assert.equal(R.muster(s), 1)
+  assert.equal(R.field(s).length, 4)
+  assert.ok(
+    R.field(s).some((u) => u.key === 'guanyu'),
+    '四品的关羽先上',
+  )
+  assert.equal(R.muster(s), 0)
+})
+test('军师代摆：最值钱的人上场，主公一定在，摆得出的最大的阵摆成', () => {
+  const s = start()
+  s.battle = 4 // 能上 5 人
+  s.formations.push('fangyuan') // 方圆阵要五个人
+  for (const key of ['guanyu', 'zhaoyun', 'huangzhong', 'zhangfei', 'machao'])
+    s.roster.push({ id: s.nextId++, key, star: 1, cell: null })
+  assert.equal(R.array(s), true)
+  const names = R.field(s).map((u) => u.key)
+  assert.equal(names.length, 5)
+  assert.ok(names.includes('liubei'))
+  for (const key of ['guanyu', 'zhaoyun', 'machao']) assert.ok(names.includes(key), key)
+  assert.ok(!names.includes('zhoucang') && !names.includes('mizhu'), '一品的随从被换下')
+  assert.equal(s.formation, 'fangyuan')
+  assert.equal(R.isFormed(s), true)
+  assert.equal(new Set(R.field(s).map((u) => u.cell)).size, 5)
+})
+test('军师的建议：有空位先上人，能升星的卡先招，都没有了就是开战', () => {
+  const s = start()
+  s.battle = 1
+  stock(s, 'zhoucang', 'guanyu')
+  s.grain = 1
+  // 场上 3/4，买得起周仓（能和场上的合成）
+  let c = R.counsel(s)
+  assert.deepEqual(
+    c.map((x) => x.kind + (x.why ? ':' + x.why : '')),
+    ['buy:star', 'buy:room', 'fight'],
+  )
+  assert.equal(c[0].key, 'zhoucang')
+  // 营帐里有人、场上有空位：先让他上
+  s.roster.push({ id: s.nextId++, key: 'zhangfei', star: 1, cell: null })
+  assert.equal(R.counsel(s)[0].kind, 'muster')
+  R.muster(s)
+  // 场上满了，营帐里来了个更强的：建议代摆
+  s.grain = 0
+  s.roster.push({ id: s.nextId++, key: 'guanyu', star: 1, cell: null })
+  assert.deepEqual(
+    R.counsel(s).map((x) => x.kind),
+    ['array', 'fight'],
+  )
+  R.array(s)
+  assert.deepEqual(
+    R.counsel(s).map((x) => x.kind),
+    ['fight'],
+  )
+  // 建议不改状态
+  const before = JSON.stringify(s)
+  R.counsel(s)
+  assert.equal(JSON.stringify(s), before)
+  // 军粮多了又没什么可买：换一批
+  s.grain = 12
+  stock(s)
+  assert.equal(R.counsel(s)[0].kind, 'refresh')
+})
+test('照军师的建议做，总能走到「开战」', () => {
+  for (const lord of ['liubei', 'caocao', 'sunquan']) {
+    const s = R.newRun(lord, 11)
+    for (let guard = 0; guard < 400 && s.phase !== 'won' && s.phase !== 'lost'; guard++) {
+      if (s.phase === 'intel') R.choose(s, R.current(s).options[0])
+      else if (s.phase === 'result') R.proceed(s)
+      else if (s.phase === 'loot') R.claim(s, 0)
+      else {
+        let steps = 0
+        for (;;) {
+          const c = R.counsel(s)[0]
+          if (c.kind === 'fight') break
+          assert.ok(++steps < 60, `${lord} 第 ${s.battle + 1} 战：建议转圈了，停在 ${c.kind}`)
+          if (c.kind === 'muster') assert.ok(R.muster(s) > 0)
+          else if (c.kind === 'buy') assert.equal(R.buy(s, c.i), true)
+          else if (c.kind === 'array') assert.equal(R.array(s), true)
+          else assert.equal(R.refresh(s), true)
+        }
+        R.battle(s)
+      }
+    }
+    assert.ok(['won', 'lost'].includes(s.phase))
+  }
+})

@@ -11,11 +11,12 @@ export const templates = {
 }
 export const typeNames = { spear: '枪', cavalry: '骑', archer: '弓', sage: '谋' }
 export const factionNames = { wei: '魏', shu: '蜀', wu: '吴', qun: '群' }
+// 卡面上说的「正对面」是自己站的那一列（一路）。那一列没有敌人，就去最近的一列。
 export const aimText = {
-  spear: '打本路最前的敌人',
-  cavalry: '打本路最后的敌人',
-  archer: '打兵力最少的敌人',
-  sage: '打本路最前的敌人，按智力算。开战自带一点蓄力',
+  spear: '打正对面那一路最前面的敌人',
+  cavalry: '绕后，打正对面那一路最后面的敌人',
+  archer: '打兵力最少的敌人，不管他站在哪',
+  sage: '打正对面那一路最前面的敌人，伤害看智力。开战自带一点蓄力',
 }
 
 const wu = (aim, coef, then) => (b, u) => {
@@ -42,7 +43,7 @@ export const generals = {
     skill: {
       name: '奸雄',
       need: 3,
-      text: '打本路最后的敌人，偷走它两成武力',
+      text: '打正对面最后的敌人，偷走它两成武力',
       use: wu('back', 2, (b, u, t) => {
         if (t.dead) return
         b.mod(t, { stat: 'wu', pct: -0.2, name: '奸雄' })
@@ -69,7 +70,7 @@ export const generals = {
     skill: {
       name: '拔矢',
       need: 3,
-      text: '重击本路最前的敌人。自己兵力不到一半时伤害翻倍',
+      text: '重击正对面最前的敌人。自己兵力不到一半时伤害翻倍',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) b.hit(u, t, { coef: b.ratio(u) < 0.5 ? 4.4 : 2.2 })
@@ -84,7 +85,7 @@ export const generals = {
     skill: {
       name: '断粮',
       need: 3,
-      text: '打本路最前的敌人，把它的蓄力清零',
+      text: '打正对面最前的敌人，把它的蓄力清零',
       use: wu('front', 1.8, (b, u, t) => b.charge(t, null)),
     },
   },
@@ -96,7 +97,7 @@ export const generals = {
     skill: {
       name: '裸衣',
       need: 3,
-      text: '本场武力 +50%，受到的伤害 +20%，然后重击本路最前的敌人',
+      text: '本场武力 +50%，受到的伤害 +20%，然后重击正对面最前的敌人',
       use: (b, u) => {
         if (!u.bare) {
           u.bare = true
@@ -129,7 +130,7 @@ export const generals = {
     skill: {
       name: '恶来',
       need: 3,
-      text: '重击本路最前的敌人，并嘲讽：这一回合里敌人的普攻都打他',
+      text: '重击正对面最前的敌人，并嘲讽：这一回合里敌人的普攻都打他',
       use: wu('front', 1.6, (b, u) => b.taunt(u, 1)),
     },
     trait: {
@@ -157,7 +158,7 @@ export const generals = {
     skill: {
       name: '突袭',
       need: 3,
-      text: '打本路最后的敌人，并让它跳过下一次行动',
+      text: '打正对面最后的敌人，并让它跳过下一次行动',
       use: wu('back', 1.5, (b, u, t) => b.stun(t, '突袭')),
     },
   },
@@ -238,7 +239,7 @@ export const generals = {
     skill: {
       name: '扛刀',
       need: 3,
-      text: '得到相当于两成兵力的护盾，并打本路最前的敌人',
+      text: '得到相当于两成兵力的护盾，并打正对面最前的敌人',
       use: (b, u) => {
         b.guard(u, u.max * 0.2, '扛刀')
         const t = b.pick.front(u, 'skill')
@@ -281,7 +282,7 @@ export const generals = {
     skill: {
       name: '喝断',
       need: 3,
-      text: '打本路最前的敌人，并让它跳过下一次行动',
+      text: '打正对面最前的敌人，并让它跳过下一次行动',
       use: wu('front', 1.5, (b, u, t) => b.stun(t, '喝断')),
     },
   },
@@ -308,7 +309,7 @@ export const generals = {
     skill: {
       name: '龙胆',
       need: 2,
-      text: '打本路最后的敌人。击杀则立刻再行动一次',
+      text: '打正对面最后的敌人。击杀则立刻再行动一次',
       use: (b, u) => {
         const t = b.pick.back(u, 'skill')
         if (!t) return
@@ -340,7 +341,7 @@ export const generals = {
     skill: {
       name: '铁骑',
       need: 3,
-      text: '贯穿：打本路最前的敌人和它身后的所有人',
+      text: '贯穿：打正对面最前的敌人和它身后的所有人',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) each(b.shape.pierce(t), (o) => b.hit(u, o, { coef: 1.6 }))
@@ -355,7 +356,7 @@ export const generals = {
     skill: {
       name: '武圣',
       need: 3,
-      text: '横扫：打本路最前的敌人和它那一排的所有人',
+      text: '横扫：打正对面最前的敌人和它那一排的所有人',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) each(b.shape.row(t), (o) => b.hit(u, o, { coef: 1.7 }))
@@ -417,7 +418,7 @@ export const generals = {
     skill: {
       name: '诈降',
       need: 3,
-      text: '打本路最前的敌人并点燃它两回合',
+      text: '打正对面最前的敌人并点燃它两回合',
       use: wu('front', 2, (b, u, t) => b.burn(u, t, 2, '诈降')),
     },
     trait: {
@@ -447,7 +448,7 @@ export const generals = {
     faction: 'wu',
     type: 'cavalry',
     cost: 1,
-    skill: { name: '轻骑', need: 3, text: '重击本路最后的敌人', use: wu('back', 2.5) },
+    skill: { name: '轻骑', need: 3, text: '重击正对面最后的敌人', use: wu('back', 2.5) },
   },
   ganning: {
     name: '甘宁',
@@ -457,7 +458,7 @@ export const generals = {
     skill: {
       name: '劫营',
       need: 2,
-      text: '打本路最后的敌人，把它的蓄力清零',
+      text: '打正对面最后的敌人，把它的蓄力清零',
       use: wu('back', 1.5, (b, u, t) => b.charge(t, null)),
     },
     trait: {
@@ -493,7 +494,7 @@ export const generals = {
     skill: {
       name: '霸王',
       need: 3,
-      text: '横扫：打本路最前的敌人和它那一排的所有人',
+      text: '横扫：打正对面最前的敌人和它那一排的所有人',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) each(b.shape.row(t), (o) => b.hit(u, o, { coef: 1.3 }))
@@ -517,7 +518,7 @@ export const generals = {
     skill: {
       name: '白衣',
       need: 2,
-      text: '对本路最后的敌人造成计策伤害。蓄力只要两次，第一回合就能放',
+      text: '对正对面最后的敌人造成计策伤害。蓄力只要两次，第一回合就能放',
       use: zhi('back', 4.6),
     },
     trait: {
@@ -539,7 +540,7 @@ export const generals = {
     skill: {
       name: '连营',
       need: 3,
-      text: '贯穿本路，全部点燃两回合',
+      text: '贯穿正对面那一路，全部点燃两回合',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (!t) return
@@ -573,7 +574,7 @@ export const generals = {
     faction: 'qun',
     type: 'spear',
     cost: 2,
-    skill: { name: '骁骑', need: 3, text: '重击本路最前的敌人', use: wu('front', 2.2) },
+    skill: { name: '骁骑', need: 3, text: '重击正对面最前的敌人', use: wu('front', 2.2) },
     trait: {
       name: '先登',
       text: '第一回合武力 +40%',
@@ -637,7 +638,7 @@ export const generals = {
     skill: {
       name: '无双',
       need: 3,
-      text: '横扫：打本路最前的敌人和它那一排的所有人',
+      text: '横扫：打正对面最前的敌人和它那一排的所有人',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) each(b.shape.row(t), (o) => b.hit(u, o, { coef: 1.7 }))
@@ -645,7 +646,7 @@ export const generals = {
     },
     trait: {
       name: '飞将',
-      text: '普攻打本路最后的敌人，同时以六成威力打本路最前的敌人',
+      text: '普攻打正对面最后的敌人，同时以六成威力打正对面最前的敌人',
       make: (b, u) => ({
         afterStrike(who, targets) {
           if (who !== u) return
@@ -666,7 +667,7 @@ export const generals = {
     skill: {
       name: '暴虐',
       need: 3,
-      text: '重击本路最前的敌人，回复造成伤害的一半',
+      text: '重击正对面最前的敌人，回复造成伤害的一半',
       use: (b, u) => {
         const t = b.pick.front(u, 'skill')
         if (t) b.heal(u, b.hit(u, t, { coef: 2.2 }) / 2, '暴虐')
@@ -688,7 +689,7 @@ export const generals = {
     type: 'cavalry',
     cost: 2,
     foe: true,
-    skill: { name: '劫掠', need: 3, text: '重击本路最后的敌人', use: wu('back', 2) },
+    skill: { name: '劫掠', need: 3, text: '重击正对面最后的敌人', use: wu('back', 2) },
   },
   guosi: {
     name: '郭汜',
@@ -699,7 +700,7 @@ export const generals = {
     skill: {
       name: '盗马',
       need: 3,
-      text: '打本路最后的敌人，把它的蓄力清零',
+      text: '打正对面最后的敌人，把它的蓄力清零',
       use: wu('back', 1.6, (b, u, t) => b.charge(t, null)),
     },
   },
@@ -709,7 +710,7 @@ export const generals = {
     type: 'spear',
     cost: 2,
     foe: true,
-    skill: { name: '督战', need: 3, text: '重击本路最前的敌人', use: wu('front', 2) },
+    skill: { name: '督战', need: 3, text: '重击正对面最前的敌人', use: wu('front', 2) },
   },
   xurong: {
     name: '徐荣',
@@ -752,7 +753,7 @@ export const generals = {
     type: 'spear',
     cost: 3,
     foe: true,
-    skill: { name: '陷阵', need: 3, text: '重击本路最前的敌人', use: wu('front', 2.2) },
+    skill: { name: '陷阵', need: 3, text: '重击正对面最前的敌人', use: wu('front', 2.2) },
     trait: {
       name: '陷阵营',
       text: '受到的伤害 −20%',
@@ -765,7 +766,7 @@ export const generals = {
     type: 'spear',
     cost: 1,
     foe: true,
-    skill: { name: '突刺', need: 4, text: '重击本路最前的敌人', use: wu('front', 1.8) },
+    skill: { name: '突刺', need: 4, text: '重击正对面最前的敌人', use: wu('front', 1.8) },
   },
   xl_rider: {
     name: '西凉铁骑',
@@ -773,7 +774,7 @@ export const generals = {
     type: 'cavalry',
     cost: 1,
     foe: true,
-    skill: { name: '冲锋', need: 3, text: '重击本路最后的敌人', use: wu('back', 1.8) },
+    skill: { name: '冲锋', need: 3, text: '重击正对面最后的敌人', use: wu('back', 1.8) },
   },
   xl_archer: {
     name: '西凉弓手',

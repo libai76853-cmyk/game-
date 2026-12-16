@@ -254,6 +254,109 @@ export function place(state, id, cell) {
   unit.cell = cell
   return true
 }
+// 新来的人该站哪一格：阵法还缺人的格子优先，其次按兵种（枪在前，弓和谋士在后，骑兵在两边）。
+// 只是「替不知道怎么摆的人摆一个说得过去的位置」。场上没有空格时返回 null。
+const seats = {
+  spear: [1, 0, 2, 4, 3, 5, 7, 6, 8],
+  cavalry: [0, 2, 3, 5, 1, 4, 6, 8, 7],
+  archer: [7, 6, 8, 4, 3, 5, 1, 0, 2],
+  sage: [7, 8, 6, 4, 5, 3, 1, 2, 0],
+}
+export function seat(state, key) {
+  const taken = new Set(field(state).map((u) => u.cell))
+  const order = seats[generals[key].type].filter((c) => !taken.has(c))
+  const wanted = state.formation ? formations[state.formation].cells : []
+  return order.find((c) => wanted.includes(c)) ?? order[0] ?? null
+}
+// 让营帐里的人上阵，直到上满：星高的、品高的先上，各自站到 seat 给的位置。返回上了几个人。
+export function muster(state) {
+  if (state.phase !== 'prep') return 0
+  const price = (u) => (generals[u.key].cost || 0) * copies(u.star)
+  let n = 0
+  for (const u of bench(state).sort((a, b) => price(b) - price(a))) {
+    if (field(state).length >= command(state)) break
+    if (place(state, u.id, seat(state, u.key))) n++
+  }
+  return n
+}
+// 军师代摆：最值钱的人上场，挑一个摆得出的最大的阵，阵上的格子先给合适的兵种，其余的人按兵种找位置。
+// 不看对面，只求「说得过去」；想赢硬仗还得自己看着敌阵调。计策不动。
+const value = (u) =>
+  (generals[u.key].cost || 3) * 1.5 ** (u.star - 1) + (generals[u.key].lord ? 9 : 0)
+export function array(state) {
+  if (state.phase !== 'prep') return false
+  const best = [...state.roster].sort((a, b) => value(b) - value(a)).slice(0, command(state))
+  const plan = (formation) => {
+    const shape = formation ? formations[formation].cells : []
+    if (shape.length > best.length) return null
+    const used = new Set()
+    const cells = new Array(best.length)
+    const left = [...shape]
+    for (let i = 0; i < best.length && left.length; i++) {
+      const cell = seats[generals[best[i].key].type].find((c) => left.includes(c))
+      cells[i] = cell
+      used.add(cell)
+      left.splice(left.indexOf(cell), 1)
+    }
+    for (let i = 0; i < best.length; i++) {
+      if (cells[i] !== undefined) continue
+      cells[i] = seats[generals[best[i].key].type].find((c) => !used.has(c))
+      used.add(cells[i])
+    }
+    return cells
+  }
+  const fits =
+    [...state.formations]
+      .sort((a, b) => formations[b].cells.length - formations[a].cells.length)
+      .find((f) => plan(f)) || null
+  const cells = plan(fits)
+  for (const u of field(state)) if (u.key !== state.lord) u.cell = null
+  // 先把主公挪到它该去的格子，再放别人
+  const lord = state.roster.find((u) => u.key === state.lord)
+  place(state, lord.id, cells[best.indexOf(lord)])
+  best.forEach((u, i) => u !== lord && place(state, u.id, cells[i]))
+  state.formation = fits
+  return true
+}
+
+// 军师的建议：现在最该做的事，按要紧的先后排好。不改状态。界面把它说成一句话，探针里的
+// 「跟军师」玩家照着第一条做。最后一条永远是开战。
+//   muster 让营帐里的人上阵　buy 招这张卡（why：star 能升星 / room 场上有空位 / better 比场上的人强）
+//   array 让军师代摆　refresh 换一批　fight 开战
+export function counsel(state) {
+  const out = []
+  if (state.phase !== 'prep') return out
+  const room = command(state) - field(state).length
+  if (room > 0 && bench(state).length) out.push({ kind: 'muster', room })
+  const cards = state.shop
+    .map((card, i) => ({ i, key: card.key, cost: generals[card.key].cost }))
+    .filter((c) => canBuy(state, c.i))
+    .sort((a, b) => b.cost - a.cost)
+  const twin = cards.find((c) => wouldMerge(state, c.key))
+  if (twin) out.push({ kind: 'buy', why: 'star', i: twin.i, key: twin.key })
+  if (room > 0 && cards.length)
+    out.push({ kind: 'buy', why: 'room', i: cards[0].i, key: cards[0].key, room })
+  const weakest = field(state)
+    .filter((u) => u.key !== state.lord)
+    .sort((a, b) => value(a) - value(b))[0]
+  const better = cards.find((c) => c.cost >= 3 && weakest && c.cost > value(weakest))
+  if (better && !twin)
+    out.push({ kind: 'buy', why: 'better', i: better.i, key: better.key, than: weakest.key })
+  // 代摆以后上场的人不一样，或者现在的阵没成而代摆能成：值得摆一下
+  const trial = JSON.parse(JSON.stringify(state))
+  array(trial)
+  const ids = (s) =>
+    field(s)
+      .map((u) => u.id)
+      .sort((a, b) => a - b)
+      .join()
+  if (ids(trial) !== ids(state) || (!isFormed(state) && isFormed(trial)))
+    out.push({ kind: 'array' })
+  if (!out.some((x) => x.kind === 'buy') && (state.freeRefresh || state.grain >= 12))
+    out.push({ kind: 'refresh', free: state.freeRefresh })
+  out.push({ kind: 'fight' })
+  return out
+}
 export function setFormation(state, key) {
   if (state.phase !== 'prep' || (key !== null && !state.formations.includes(key))) return false
   state.formation = key
