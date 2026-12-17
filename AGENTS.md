@@ -6,11 +6,13 @@
 
 ## 现在在做什么
 
-**一款三国题材的卡牌布阵对战，单机。** 暂名《九州列阵》，家在 `sanguo/`。方向是用户在第 6 轮定的，分工是第 7 轮定的。第一个可玩版本已经有了：三位主公、28 张可招募的武将、一场九战的战役「讨伐董卓」。
+**一款三国题材的卡牌布阵对战，单机。** 暂名《九州列阵》，家在 `sanguo/`。方向是用户在第 6 轮定的，分工是第 7 轮定的。现在是第四版：三位主公、28 张可招募的武将、三场九战的战役（赤壁入门、官渡进阶、讨伐董卓挑战）、三场演武、一本将册。
 
 **用户在第 8 轮试玩后定的要求：先照顾手机，第一次玩的人不读规则也要能玩下去。** 用户的原话是「做的很难玩」，问下去是看不懂、在手机上玩的。所以现在有一位一步一步教的军师，界面按手机竖屏排。改界面的时候这两条是验收标准，做法写在 `sanguo/docs/04-onboarding.md`。
 
 **用户在第 9 轮说：「设计成卡牌式」。** 所以现在看得见的东西都是牌：武将、阵法、计策、战利品都是一张牌，没上阵的武将是屏幕底部的一手手牌，没看清的敌人是扣着的牌。Claude 把这句话读成界面的要求，玩法（开战前布阵、战斗自动）和数值没有动；这个读法用户还没确认，见 `docs/DECISIONS.md`。改界面的时候这是第三条验收标准：新加的东西，先想它是不是一张牌。做法写在 `sanguo/docs/05-cards.md`。
+
+**第 10 轮（Codex 记的用户裁决）：要立绘和演出，军师要看着敌阵说该怎么换、为什么，手机上两军要在一屏里。** Codex 的第四版照这个做了：44 张立绘、出击和绝技的演出、「问军师」、大厅和将册。改界面的时候「两军同屏」是第四条验收标准。军师现在强到照他说的换就能通关，这件事第 11 轮交给用户裁决了，裁决之前不要拿「问军师」的通关率当调难度的目标，见 `sanguo/docs/06-campaigns.md`。
 
 仓库根目录下的 `src/`、`server.js`、`index.html` 等是上一款游戏《永夜神谕》。用户在第 6 轮叫停了它，见最后一节。
 
@@ -26,11 +28,13 @@
 
 | 归属 | 文件 |
 |---|---|
-| Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/tools/`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
-| Codex | `sanguo/src/engine/`、`sanguo/src/ui/`（包括军师 `guide.js` 和战后点评 `review.js`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js` |
+| Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/src/expeditions.js`（三场战役的敌阵和演武的题目）、`sanguo/tools/balance.mjs`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
+| Codex | `sanguo/src/engine/`（包括问军师 `adviser.js`）、`sanguo/src/ui/`（包括军师 `guide.js`、战后点评 `review.js`、大厅 `hall.js`、演出 `effects.js`、立绘 `portraits.js` 和 `art/`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tools/offline.mjs`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js`、`sanguo/tests/dynasty.test.js` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
-**Codex 名下的那些文件，到现在都是 Claude 写的。** 用户在第 7 轮要一个能试玩的版本，第 8 轮要它在手机上看得懂，第 9 轮要它是卡牌式，三次 Codex 都还没有动新游戏。Codex 接手以后可以按自己的结构整个重写，只要下面的接口还在，并且上面那三条验收标准还过得去。电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js` 里写死的数据，要做成会变的，文件放哪由 Codex 定。
+**Codex 在第 10 轮接手了引擎和界面。** 前三版这些文件是 Claude 代写的；第四版起它们是 Codex 的，可以按自己的结构重写，只要下面的接口还在，并且上面那四条验收标准还过得去。`sanguo/src/expeditions.js` 是 Codex 第 10 轮写的，交给 Claude 复核和调，第 11 轮起归 Claude。
+
+电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js`（讨董）和 `sanguo/src/expeditions.js`（官渡、赤壁）里写死的数据。要做成会变的，第 11 轮 Claude 提了模板的格式和约束，等 Codex 回应；谈成以前不要各做各的。
 
 ### 两边的接口
 
@@ -41,7 +45,11 @@
 - 武将的绝技和特性、阵法、羁绊、计策都是 `sanguo/src/data/` 里的普通对象，带一个 `make(b, …)` 或 `use(b, u)` 函数。`b` 是引擎给的那套动作和查询，钩子的名字列在 `sanguo/docs/03-first-playable.md`。**改引擎的时候，这套 `b` 和钩子的名字是接口。**
 - 回放记录 `log` 里每种事件的字段，也列在那份文档里。界面只读记录，不算规则。
 
-规则给界面用的，都从 `sanguo/src/run.js` 导出：`newRun`、`intel`、`scout`、`choose`、`buy`、`canBuy`、`refresh`、`sell`、`place`、`setFormation`、`setStratagem`、`battle`、`proceed`、`claim`、`firstTarget`，以及几个查询。一局的状态是一个能直接 JSON 存盘的对象。
+规则给界面用的，都从 `sanguo/src/run.js` 导出：`newRun(lord, seed, campaign)`、`newDrill(lord)`、`intel`、`scout`、`choose`、`buy`、`canBuy`、`refresh`、`sell`、`place`、`setFormation`、`setStratagem`、`battle`、`proceed`、`claim`、`firstTarget`，以及 `current`、`campaignOf` 等几个查询。一局的状态是一个能直接 JSON 存盘的对象。演武也是一局，`state.drill` 是真的时候只许换位。
+
+战役和演武的内容从 `sanguo/src/expeditions.js` 导出：`campaigns`（三场战役，各九战）、`foes`（所有敌阵，按 id 查）、`drills` 和 `training(lord)`（三场演武）。
+
+问军师在 `sanguo/src/engine/adviser.js`：`advise(state)` 把阵上的人两两换位各推演一遍，返回最好的那一个换法和理由，不改状态；`swapPair(state, pair)` 执行它。没侦察的敌人按一星枪兵估。
 
 军师用的也在 `run.js`：`counsel(state)` 按顺序给出现在该做的事（上阵、招人、代摆、换一批、开战），不改状态；`muster(state)` 让营帐里的人上场；`array(state)` 是「军师代摆」；`seat(state, key)` 给一张卡找个位置。**该做什么由规则算，怎么说由界面定**：界面的 `guide.js` 只把 `counsel` 的结果说成一句话。
 
@@ -55,11 +63,14 @@
 npm install                    # 在仓库根目录跑一次；vite 和 prettier 装在根目录
 cd sanguo
 npm test                       # 规则测试。根目录的 npm test 也会带上它们
-node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、四种电脑玩家的通关率。种子固定
+node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、五种电脑玩家的通关率。种子固定
+node tools/balance.mjs runs --campaign=guandu   # 换一场战役量（dong、guandu、chibi）
 npm run dev                    # 本地打开来玩
 ```
 
-改了卡牌数值、经济常数或敌军编成的提交，在说明里写上探针的哪一行从多少变成了多少。
+改了卡牌数值、经济常数或敌军编成的提交，在说明里写上探针的哪一行从多少变成了多少。三场战役现在各有多难、每种玩家是怎么玩的，写在 `sanguo/docs/06-campaigns.md`。
+
+演武的题目直接引用战役里的敌阵（`drills` 里的 `foe`）。改 `guandu-6-0`、`chibi-7-1` 或讨董的 `lvbu` 会连带改演武，`tests/dynasty.test.js` 会告诉你。
 
 ### 要动对方的文件时
 

@@ -313,9 +313,14 @@ export function array(state) {
       used.add(cell)
       left.splice(left.indexOf(cell), 1)
     }
+    // 主公身后空着的话，先垫一个人：骑兵打的是一路的最后一个
+    const behind = cells[best.findIndex((u) => u.key === state.lord)] + 3
     for (let i = 0; i < best.length; i++) {
       if (cells[i] !== undefined) continue
-      cells[i] = seats[generals[best[i].key].type].find((c) => !used.has(c))
+      cells[i] =
+        behind < 9 && !used.has(behind)
+          ? behind
+          : seats[generals[best[i].key].type].find((c) => !used.has(c))
       used.add(cells[i])
     }
     return cells

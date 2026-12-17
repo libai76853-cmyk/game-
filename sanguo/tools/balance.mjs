@@ -2,10 +2,11 @@
 //
 //   node tools/balance.mjs cards    每张卡在同品对局里的胜率
 //   node tools/balance.mjs first    先手优势、兵种克制的胜率
-//   node tools/balance.mjs runs     四种电脑玩家各打整场战役：通关率、每战回合数、死在哪
+//   node tools/balance.mjs runs     五种电脑玩家各打整场战役：通关率、每战回合数、死在哪
 //   node tools/balance.mjs          三样都跑
 //
-// 加 --n=200 改每组的局数。runs 可加 --campaign=guandu 或 --campaign=chibi。
+// 加 --n=200 改每组的局数。runs 可加 --campaign=guandu 或 --campaign=chibi，
+// 也可加 --ask=gates（「问军师」那位玩家只在关隘前问）、--adopt=flips（他只听「由败转胜」的建议）。
 import { fight, formed } from '../src/engine/battle.js'
 import * as rng from '../src/engine/rng.js'
 import * as R from '../src/run.js'
@@ -13,11 +14,16 @@ import { generals, pool, lords } from '../src/data/generals.js'
 import { formations } from '../src/data/formations.js'
 import { campaigns, foes as encounters } from '../src/expeditions.js'
 import { economy } from '../src/data/campaign.js'
+import { advise, swapPair } from '../src/engine/adviser.js'
 
 const args = process.argv.slice(2)
 const campaign = args.find((a) => a.startsWith('--campaign='))?.slice(11) || 'dong'
 const { battles } = campaigns[campaign]
 const mode = args.find((a) => !a.startsWith('--')) || 'all'
+// --ask=gates：「问军师」那位玩家只在关隘前问。用来量「军师的话要是有限」会怎样。
+// --adopt=flips：他只听「由败转胜」的建议，别的不换。用来量那些小好处的换位到底值多少。
+const askAt = args.find((a) => a.startsWith('--ask='))?.slice(6) || 'all'
+const adopt = args.find((a) => a.startsWith('--adopt='))?.slice(8) || 'all'
 const N = Number((args.find((a) => a.startsWith('--n=')) || '').slice(4)) || 0
 const pct = (x) => (x * 100).toFixed(1).padStart(5) + '%'
 
@@ -232,6 +238,32 @@ function prepGuided(state) {
     else if (c.kind === 'refresh') R.refresh(state)
   }
 }
+// 问军师：先照军师说的做完（和「跟军师」一样），然后点「问军师」，他说换就换，一直问到他说不用换。
+// 关隘前要是有暗牌、手里又有探马，先派一个。这是「把新军师的话全听了」的玩家，用来量问军师把难度改了多少。
+const asked = { asks: 0, swaps: 0, flips: 0, small: 0, lordUp: 0 }
+function prepAsked(state) {
+  prepGuided(state)
+  const gate = R.current(state).options.length === 1
+  if (askAt === 'gates' && !gate) return
+  if (gate && !state.scouted[state.foe]) R.scout(state, state.foe)
+  const lord = state.roster.find((u) => u.key === state.lord)
+  for (let i = 0; i < 8; i++) {
+    const plan = advise(state)
+    asked.asks++
+    if (!plan?.swap) return
+    if (adopt === 'flips' && !plan.benefit.includes('由败转胜')) return
+    const was = lord.cell
+    if (!swapPair(state, plan.swap)) return
+    asked.swaps++
+    if (plan.benefit.includes('由败转胜')) asked.flips++
+    else {
+      // 军师自己报的好处：我方剩余兵力（或敌方剩余兵力）差了几个百分点
+      const [from, to] = [...plan.benefit.matchAll(/([\d.]+)%/g)].map((m) => +m[1])
+      if (Math.abs(to - from) < 3) asked.small++
+    }
+    if (was >= 3 && lord.cell < 3) asked.lordUp++
+  }
+}
 // 新手：只学会了招人和开战。营帐里有人就让他上；招贤馆从左到右，买得起就买，
 // 买来的人自己找位置站；不换一批、不遣散、不挪位置、不换阵法和计策，也不理军师的建议。
 function prepNovice(state) {
@@ -303,6 +335,7 @@ function play(lord, seed, level, log) {
       if (level === 'sharp') prepSharp(state, r, 12)
       else if (level === 'novice') prepNovice(state)
       else if (level === 'guided') prepGuided(state)
+      else if (level === 'asked') prepAsked(state)
       else prepNaive(state)
       const at = state.battle
       const res = R.battle(state)
@@ -315,18 +348,29 @@ function play(lord, seed, level, log) {
       })
     } else if (state.phase === 'result') R.proceed(state)
     else if (state.phase === 'loot')
-      level === 'novice' || level === 'guided' ? lootNovice(state) : loot(state)
+      level === 'novice' || level === 'guided' || level === 'asked'
+        ? lootNovice(state)
+        : loot(state)
   }
   return state
 }
 function runs(n = 60) {
   console.log(`\n── 整场战役（每位主公每种玩家 ${n} 局，种子 1 到 ${n}）──`)
   console.log(
-    '新手：买得起就买，买来的人自己站，别的都不动。跟军师：界面上军师说什么就做什么。\n老实人：会挑卡，不看对面，按兵种站位，摆得出阵就摆。明白人：看全对面，试过站法和计策再打。',
+    '新手：买得起就买，买来的人自己站，别的都不动。跟军师：界面上军师说什么就做什么。\n问军师：跟军师做完以后再点「问军师」，他说换位就换，问到他说不用换为止；关隘前有探马就派。' +
+      (askAt === 'gates' ? '这一次只在关隘前问。' : '') +
+      (adopt === 'flips' ? '这一次只听「由败转胜」的建议。' : '') +
+      '\n老实人：会挑卡，不看对面，按兵种站位，摆得出阵就摆。明白人：看全对面，试过站法和计策再打。',
   )
   const perFoe = {}
-  const names = { novice: '新手　', guided: '跟军师', naive: '老实人', sharp: '明白人' }
-  for (const level of ['novice', 'guided', 'naive', 'sharp'])
+  const names = {
+    novice: '新手　',
+    guided: '跟军师',
+    asked: '问军师',
+    naive: '老实人',
+    sharp: '明白人',
+  }
+  for (const level of ['novice', 'guided', 'asked', 'naive', 'sharp'])
     for (const lord of lords) {
       let won = 0
       let reach = 0
@@ -358,17 +402,22 @@ function runs(n = 60) {
         `${names[level]} ${generals[lord].name}  通关 ${pct(won / n)}  平均打到第 ${(reach / n).toFixed(1)} 战  终局人均 ★1:${(stars[0] / n).toFixed(1)} ★2:${(stars[1] / n).toFixed(1)} ★3:${(stars[2] / n).toFixed(1)}  余粮 ${(grain / n).toFixed(1)}  止步于 ${where || '—'}`,
       )
     }
-  console.log('\n每一路敌军：胜率（新手 / 跟军师 / 老实人 / 明白人）和平均回合数')
+  console.log(
+    `\n「问军师」那位玩家一共问了 ${asked.asks} 次，军师建议换位 ${asked.swaps} 次：` +
+      `其中由败转胜 ${asked.flips} 次；好处不到 3 个百分点的 ${asked.small} 次；把主公从中后排换到前排的 ${asked.lordUp} 次。`,
+  )
+  console.log('\n每一路敌军：胜率（新手 / 跟军师 / 问军师 / 老实人 / 明白人）和平均回合数')
   battles.forEach((b, i) => {
     for (const id of b.options) {
       const z = perFoe['novice ' + id]
       const g = perFoe['guided ' + id]
+      const q = perFoe['asked ' + id]
       const a = perFoe['naive ' + id]
       const c = perFoe['sharp ' + id]
       const f = (x) => (x ? `${pct(x.wins / x.games).padStart(6)} (${x.games}场)` : '—')
       const turns = c ? (c.rounds / c.games).toFixed(1) : '—'
       console.log(
-        `第${i + 1}战 ${encounters[id].name.padEnd(6, '　')} ${f(z)} / ${f(g)} / ${f(a)} / ${f(c)}  明白人平均 ${turns} 回合`,
+        `第${i + 1}战 ${encounters[id].name.padEnd(6, '　')} ${f(z)} / ${f(g)} / ${f(q)} / ${f(a)} / ${f(c)}  明白人平均 ${turns} 回合`,
       )
     }
   })

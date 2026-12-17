@@ -274,6 +274,25 @@ test('军师代摆：最值钱的人上场，主公一定在，摆得出的最�
   assert.equal(R.isFormed(s), true)
   assert.equal(new Set(R.field(s).map((u) => u.cell)).size, 5)
 })
+test('军师代摆：阵外还有人、主公身后空着，就垫一个人在他身后', () => {
+  // 骑兵打一路的最后一个。主公站在中排或前排、身后没人的话，他就是那个「最后一个」
+  for (const lord of ['liubei', 'caocao', 'sunquan']) {
+    const s = start(lord)
+    s.battle = 4 // 能上 5 人
+    s.formations = ['fengshi'] // 锋矢阵只占三格：1、3、5
+    for (const key of ['guanyu', 'zhaoyun'])
+      s.roster.push({ id: s.nextId++, key, star: 1, cell: null })
+    assert.equal(R.array(s), true)
+    assert.equal(R.field(s).length, 5)
+    assert.equal(R.isFormed(s), true)
+    const at = s.roster.find((u) => u.key === lord).cell
+    if (at < 6)
+      assert.ok(
+        R.field(s).some((u) => u.cell === at + 3),
+        lord + ' 身后没人',
+      )
+  }
+})
 test('军师的建议：有空位先上人，能升星的卡先招，都没有了就是开战', () => {
   const s = start()
   s.battle = 1
