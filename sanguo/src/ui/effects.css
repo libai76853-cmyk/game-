@@ -1,0 +1,120 @@
+.fx {
+  position: fixed;
+  pointer-events: none;
+  z-index: 18;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+.shot {
+  height: 0;
+  width: 0;
+  filter: drop-shadow(0 1px 2px #110704) drop-shadow(0 0 4px currentColor);
+}
+.shot svg {
+  width: 40px;
+  transform: translate(-50%, -50%);
+  display: block;
+}
+.shot.cavalry svg {
+  width: 32px;
+  transform-origin: 0 0;
+}
+.shot.spear svg {
+  width: 96px;
+}
+.shot.archer svg {
+  width: 54px;
+}
+.shot.sage svg {
+  background: radial-gradient(ellipse, #fff9 0%, #8268bf77 53%, transparent 73%);
+}
+.streak {
+  height: 4px;
+  transform-origin: left;
+  background: linear-gradient(90deg, transparent, currentColor 82%, white);
+  filter: drop-shadow(0 0 3px currentColor);
+}
+.spark,
+.burst,
+.defeat,
+.banner {
+  transform: translate(-50%, -50%);
+}
+.spark {
+  height: 2px;
+  width: 14px;
+  background: currentColor;
+  box-shadow: 0 0 4px currentColor;
+}
+.burst {
+  width: 76px;
+  height: 76px;
+  border: 2px solid;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 12px,
+    0 0 12px;
+}
+.defeat {
+  font: 400 40px/1 var(--brush);
+  border: 3px double;
+  padding: 5px;
+  text-shadow: 0 1px 3px black;
+  background: #240805ce;
+  transform: translate(-50%, -50%) rotate(-14deg);
+  transform-origin: 0 0;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: min(95vw, 366px);
+  height: 82px;
+  z-index: 20;
+  background: linear-gradient(100deg, transparent, #0b1419f7 22% 78%, transparent);
+  border-block: 1px solid;
+  border-image: linear-gradient(90deg, transparent, currentColor, transparent) 1;
+  --cw: 49px;
+  filter: drop-shadow(0 4px 10px #0009);
+}
+.banner .face {
+  position: relative;
+  width: 72px;
+  height: 94px;
+  border: 1px solid #f6cb87;
+  box-shadow: 0 0 10px #d9a65878;
+  overflow: hidden;
+  transform: rotate(-5deg);
+}
+.banner small {
+  display: block;
+  letter-spacing: 0.15em;
+  font-size: 14px;
+}
+.banner b {
+  display: block;
+  color: #ffe2a6;
+  font: 400 32px/1.3 var(--brush);
+  text-shadow: 0 0 10px #f68b405e;
+}
+.arena:has(#b-pause.on) .board * {
+  animation-play-state: paused;
+}
+.b-stage .cell:has(.acting) {
+  z-index: 3;
+}
+.b-stage .cell:has(.float) {
+  z-index: 4;
+}
+.b-stage .card.acting {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 12px #efc47899;
+}
+.b-stage .card.dead {
+  filter: grayscale(1) brightness(0.5);
+}
+.b-stage .card.dead:after {
+  z-index: 4;
+}

@@ -5,15 +5,18 @@
 //   node tools/balance.mjs runs     四种电脑玩家各打整场战役：通关率、每战回合数、死在哪
 //   node tools/balance.mjs          三样都跑
 //
-// 加 --n=200 改每组的局数。
+// 加 --n=200 改每组的局数。runs 可加 --campaign=guandu 或 --campaign=chibi。
 import { fight, formed } from '../src/engine/battle.js'
 import * as rng from '../src/engine/rng.js'
 import * as R from '../src/run.js'
 import { generals, pool, lords } from '../src/data/generals.js'
 import { formations } from '../src/data/formations.js'
-import { encounters, battles, economy } from '../src/data/campaign.js'
+import { campaigns, foes as encounters } from '../src/expeditions.js'
+import { economy } from '../src/data/campaign.js'
 
 const args = process.argv.slice(2)
+const campaign = args.find((a) => a.startsWith('--campaign='))?.slice(11) || 'dong'
+const { battles } = campaigns[campaign]
 const mode = args.find((a) => !a.startsWith('--')) || 'all'
 const N = Number((args.find((a) => a.startsWith('--n=')) || '').slice(4)) || 0
 const pct = (x) => (x * 100).toFixed(1).padStart(5) + '%'
@@ -291,7 +294,7 @@ function loot(state) {
   R.claim(state, best)
 }
 function play(lord, seed, level, log) {
-  const state = R.newRun(lord, seed)
+  const state = R.newRun(lord, seed, campaign)
   const r = { rng: seed * 7919 }
   for (let guard = 0; guard < 60; guard++) {
     if (state.phase === 'won' || state.phase === 'lost') break

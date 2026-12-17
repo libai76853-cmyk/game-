@@ -7,22 +7,16 @@ import * as rng from './engine/rng.js'
 import { generals, pool } from './data/generals.js'
 import { formations } from './data/formations.js'
 import { stratagems } from './data/stratagems.js'
-import {
-  economy,
-  retinue,
-  startFormations,
-  startStratagems,
-  encounters,
-  battles,
-  loot,
-} from './data/campaign.js'
+import { economy, retinue, startFormations, startStratagems, loot } from './data/campaign.js'
 
+import { campaigns, foes as encounters, training } from './expeditions.js'
 export const VERSION = 1
 
-export function newRun(lord, seed = 1) {
+export function newRun(lord, seed = 1, campaign = 'dong') {
   const kit = retinue[lord]
   const state = {
     v: VERSION,
+    campaign,
     seed,
     rng: seed | 0,
     lord,
@@ -52,7 +46,27 @@ export function newRun(lord, seed = 1) {
 }
 
 // ── 查询 ─────────────────────────────────────────────────────────
-export const current = (state) => battles[state.battle]
+export const campaignOf = (state) => campaigns[state.campaign] || campaigns.dong
+export const current = (state) =>
+  state.drill ? { act: 1, options: [state.foe] } : campaignOf(state).battles[state.battle]
+
+export function newDrill(lord) {
+  const d = training(lord)
+  const state = newRun(lord)
+  return {
+    ...state,
+    drill: true,
+    phase: 'prep',
+    battle: 5,
+    grain: 0,
+    scouts: 0,
+    foe: d.foe,
+    scouted: { [d.foe]: true },
+    roster: d.roster,
+    nextId: d.roster.length + 1,
+    formation: d.formation,
+  }
+}
 export const command = (state) => economy.command[state.battle]
 export const field = (state) => state.roster.filter((u) => u.cell !== null)
 export const bench = (state) => state.roster.filter((u) => u.cell === null)
@@ -121,12 +135,12 @@ export function firstTarget(state, side, cell) {
   const guard = side ? army(state) : foeArmy(state.foe)
   // 偃月阵的阵心吸引枪兵
   if (type === 'spear' && guard.formation === 'yanyue' && formed(guard)) return 4
-  if (side) {
+  if (side || info.scouted) {
     // 吕蒙第一回合选不中；虎卫护着曹操
     const open = pool.filter((u) => {
       if (u.key === 'lvmeng') return false
       if (u.key !== 'caocao' || (type !== 'cavalry' && type !== 'archer')) return true
-      return !bondsOf(state).bonds.includes('huwei')
+      return !(side ? bondsOf(state) : synergies(guard, army(state))).bonds.includes('huwei')
     })
     if (open.length) pool = open
   }
@@ -184,7 +198,7 @@ function rollShop(state) {
     state.shop.push({ key: draw(state, odds), sold: false })
 }
 export function refresh(state) {
-  if (state.phase !== 'prep') return false
+  if (state.drill || state.phase !== 'prep') return false
   if (state.freeRefresh) state.freeRefresh = false
   else if (state.grain < economy.refresh) return false
   else state.grain -= economy.refresh
@@ -228,6 +242,7 @@ export function buy(state, i) {
   return true
 }
 export function sell(state, id) {
+  if (state.drill) return false
   const unit = state.roster.find((u) => u.id === id)
   if (state.phase !== 'prep' || !unit || unit.key === state.lord) return false
   state.grain += refund(state, unit)
@@ -241,7 +256,7 @@ export function place(state, id, cell) {
   const unit = state.roster.find((u) => u.id === id)
   if (state.phase !== 'prep' || !unit || unit.cell === cell) return false
   if (cell === null) {
-    if (unit.key === state.lord) return false
+    if (state.drill || unit.key === state.lord) return false
     unit.cell = null
     return true
   }
@@ -284,7 +299,7 @@ export function muster(state) {
 const value = (u) =>
   (generals[u.key].cost || 3) * 1.5 ** (u.star - 1) + (generals[u.key].lord ? 9 : 0)
 export function array(state) {
-  if (state.phase !== 'prep') return false
+  if (state.drill || state.phase !== 'prep') return false
   const best = [...state.roster].sort((a, b) => value(b) - value(a)).slice(0, command(state))
   const plan = (formation) => {
     const shape = formation ? formations[formation].cells : []
@@ -358,12 +373,14 @@ export function counsel(state) {
   return out
 }
 export function setFormation(state, key) {
-  if (state.phase !== 'prep' || (key !== null && !state.formations.includes(key))) return false
+  if (state.drill || state.phase !== 'prep' || (key !== null && !state.formations.includes(key)))
+    return false
   state.formation = key
   return true
 }
 export function setStratagem(state, key) {
-  if (state.phase !== 'prep' || (key !== null && !state.stratagems.includes(key))) return false
+  if (state.drill || state.phase !== 'prep' || (key !== null && !state.stratagems.includes(key)))
+    return false
   state.stratagem = key
   return true
 }
@@ -403,8 +420,9 @@ export function battle(state) {
 export function proceed(state) {
   if (state.phase !== 'result') return false
   const { win, gate } = state.last
-  if (state.morale <= 0) state.phase = 'lost'
-  else if (win && state.battle === battles.length - 1) state.phase = 'won'
+  if (state.drill) state.phase = win ? 'won' : 'lost'
+  else if (state.morale <= 0) state.phase = 'lost'
+  else if (win && state.battle === campaignOf(state).battles.length - 1) state.phase = 'won'
   else if (win) {
     state.loot = rollLoot(state)
     state.phase = 'loot'

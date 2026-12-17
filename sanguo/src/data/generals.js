@@ -760,8 +760,34 @@ export const generals = {
       make: (b, u) => ({ start: () => u.mods.push({ stat: 'taken', pct: -0.2, turns: Infinity }) }),
     },
   },
+  yuanshao: {
+    name: '袁绍',
+    faction: 'qun',
+    type: 'archer',
+    cost: 4,
+    foe: true,
+    skill: {
+      name: '四世三公',
+      need: 3,
+      text: '集火兵力最少的敌人，造成 2.2 倍伤害',
+      use: wu('weakest', 2.2),
+    },
+  },
+  yanliang: {
+    name: '颜良',
+    faction: 'qun',
+    type: 'cavalry',
+    cost: 3,
+    foe: true,
+    skill: {
+      name: '白马突击',
+      need: 3,
+      text: '突袭对面最后的敌人，造成 2.3 倍伤害',
+      use: wu('back', 2.3),
+    },
+  },
   xl_spear: {
-    name: '西凉枪卒',
+    name: '长枪兵',
     faction: 'qun',
     type: 'spear',
     cost: 1,
@@ -769,7 +795,7 @@ export const generals = {
     skill: { name: '突刺', need: 4, text: '重击正对面最前的敌人', use: wu('front', 1.8) },
   },
   xl_rider: {
-    name: '西凉铁骑',
+    name: '重甲骑兵',
     faction: 'qun',
     type: 'cavalry',
     cost: 1,
@@ -777,7 +803,7 @@ export const generals = {
     skill: { name: '冲锋', need: 3, text: '重击正对面最后的敌人', use: wu('back', 1.8) },
   },
   xl_archer: {
-    name: '西凉弓手',
+    name: '军中弓手',
     faction: 'qun',
     type: 'archer',
     cost: 1,

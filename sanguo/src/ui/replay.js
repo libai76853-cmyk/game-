@@ -2,6 +2,7 @@
 // 两边的阵上都是牌：出手的牌冲过去，挨打的牌晃一下，放绝技的牌亮起来，倒下的牌盖上「败」字。
 import { generals } from '../data/generals.js'
 import { card, board } from './view.js'
+import { effects } from './effects.js'
 
 const PACE = {
   round: 520,
@@ -36,6 +37,17 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
   let stopped = false
   let line = null
   const units = new Map()
+  const fx = effects(el.tick, calm)
+  const plans = new Map()
+  const triggered = new Set()
+  const duration = (ms) => ms / speed
+  // 计策牌只在第一次真正生效时揭示。没有触发的计策只在开局写入战报。
+  async function trigger(side, name) {
+    if (skipping || stopped || !name || triggered.has(side) || plans.get(side) !== name) return
+    triggered.add(side)
+    fx.plan(side, name, duration(1000))
+    await wait(960)
+  }
 
   for (const side of [0, 1]) {
     const box = side ? el.foe : el.mine
@@ -55,12 +67,34 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
   el.round.textContent = '开战'
   el.tick.textContent = ''
 
+  // 每次只有一个正在等待的事件。暂停时保留未播完的时长，跳过时立即释放。
+  let timer = null
   const wait = (ms) =>
     new Promise((done) => {
       if (skipping || stopped) return done()
-      const tick = () => (stopped || skipping ? done() : paused ? setTimeout(tick, 80) : done())
-      setTimeout(tick, ms / speed)
+      let left = duration(ms),
+        start,
+        id
+      const finish = () => {
+        clearTimeout(id)
+        timer = null
+        done()
+      }
+      const resume = () => {
+        start = performance.now()
+        id = setTimeout(finish, left)
+      }
+      const pause = () => {
+        clearTimeout(id)
+        left = Math.max(0, left - (performance.now() - start))
+      }
+      timer = { pause, resume, finish }
+      resume()
     })
+  function clear() {
+    timer?.finish()
+    fx.clear()
+  }
   const who = (id) => {
     const u = units.get(id)
     return u ? `<b class="s${u.side}">${u.name}</b>` : ''
@@ -80,7 +114,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
     el.tick.innerHTML = line.innerHTML
   }
   function float(u, text, cls) {
-    if (skipping) return
+    if (skipping || stopped) return
     const f = document.createElement('span')
     f.className = 'float ' + cls
     f.textContent = text
@@ -99,34 +133,25 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
     ;[...box.children].forEach((p, i) => p.classList.toggle('on', i < charge))
   }
   function flash(u, cls) {
-    if (skipping) return
+    if (skipping || stopped) return
     u.node.classList.remove(cls)
     void u.node.offsetWidth
     u.node.classList.add(cls)
   }
-  // 出手的牌朝挨打的牌冲一下再回来。一次行动只冲一回（打一片的时候不来回抖）。
+  // 群攻只冲锋一次，其余目标各自表现受击。
   let lunged = null
-  function lunge(a, t) {
-    if (skipping || calm || !a || a === t || lunged === a || !a.node.animate) return
+  async function attack(a, t) {
+    if (skipping || stopped || calm || !a || a === t || a === lunged) return
     lunged = a
-    const p = a.node.getBoundingClientRect()
-    const q = t.node.getBoundingClientRect()
-    const dx = (q.left + q.width / 2 - p.left - p.width / 2) * 0.42
-    const dy = (q.top + q.height / 2 - p.top - p.height / 2) * 0.42
-    a.node.animate(
-      [
-        { transform: 'translate(0, 0)', zIndex: 6 },
-        { transform: `translate(${dx}px, ${dy}px) scale(1.08)`, zIndex: 6, offset: 0.45 },
-        { transform: 'translate(0, 0)', zIndex: 6 },
-      ],
-      { duration: 300 / Math.min(speed, 2), easing: 'ease-out' },
-    )
+    fx.launch(a, t, duration(290))
+    await wait(280)
   }
 
   async function step(e) {
     const u = units.get(e.id ?? e.dst)
     switch (e.t) {
       case 'plan':
+        plans.set(e.side, e.name)
         say(
           `${e.side ? '敌方' : '我方'}埋下计策：<em>${e.name}</em>${e.delay ? '（被看破，晚一回合）' : ''}`,
           'intro s' + e.side,
@@ -153,18 +178,20 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         if (e.kind === 'skill') {
           say(`${who(e.id)} 放<em>【${e.name}】</em>${why}`)
           flash(u, 'cast')
-          float(u, e.name, 'k-skill')
+          if (!skipping) fx.skill(u, e.name, duration(1050))
         } else if (e.kind === 'attack') say(`${who(e.id)} 普攻${why}`)
         else if (e.kind === 'stunned') say(`${who(e.id)} 被打晕，跳过这次行动`)
         else if (e.kind === 'idle') say(`${who(e.id)} 按兵不动${e.name ? `（${e.name}）` : ''}`)
         else say(`${who(e.id)} 倒戈一击`)
-        return wait(e.kind === 'skill' ? PACE.act * 1.3 : PACE.act)
+        return wait(e.kind === 'skill' ? 1000 : PACE.act)
       }
       case 'hit': {
+        if (e.src != null && LUNGE.has(e.tag)) await attack(units.get(e.src), u)
+        if (stopped) return
+        if (!skipping) fx.impact(u, e, duration(450))
         u.hp = e.hp
         u.shield = e.shield
         bars(u)
-        if (e.src != null && LUNGE.has(e.tag)) lunge(units.get(e.src), u)
         flash(u, 'hurt')
         float(
           u,
@@ -182,6 +209,9 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         return wait(PACE.hit)
       }
       case 'miss':
+        await attack(units.get(e.src), u)
+        await trigger(u.side, e.name)
+        if (stopped) return
         float(u, '落空', 'k-miss')
         add(` → ${who(e.dst)} <span class="miss">落空${e.name ? '（' + e.name + '）' : ''}</span>`)
         return wait(PACE.miss)
@@ -201,6 +231,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         add(`，${who(e.id)} 得护盾 ${e.n}`)
         return wait(PACE.shield)
       case 'status': {
+        if (e.s === 'confuse' && e.on) await trigger(1 - u.side, e.name)
         const tags = u.node.querySelector('.tags')
         tags.querySelector(`[data-s="${e.s}"]`)?.remove()
         if (e.on) {
@@ -234,6 +265,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         add(`，${who(e.id)} 赶去护主`)
         return wait(PACE.move)
       case 'die':
+        if (!skipping) fx.down(u, duration(540))
         u.hp = 0
         bars(u)
         u.node.classList.add('dead')
@@ -243,6 +275,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         return wait(PACE.die)
       case 'note':
         say(e.text, 'note s' + e.side)
+        await trigger(e.side, e.text.split('：')[0])
         return wait(PACE.note)
       case 'end':
         for (const o of units.values()) o.node.classList.remove('acting')
@@ -256,13 +289,26 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
       await step(e)
       if (onStep && !skipping && !stopped) await onStep(e, (id) => units.get(id))
     }
+    clear()
     if (!stopped) onEnd?.()
   })()
 
   return {
     setSpeed: (n) => (speed = n),
-    pause: (on) => (paused = on),
-    skip: () => (skipping = true),
-    stop: () => (stopped = true),
+    pause(on) {
+      if (paused === on) return
+      paused = on
+      if (on) timer?.pause()
+      else timer?.resume()
+      fx.pause(on)
+    },
+    skip() {
+      skipping = true
+      clear()
+    },
+    stop() {
+      stopped = true
+      clear()
+    },
   }
 }

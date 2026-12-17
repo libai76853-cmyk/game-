@@ -4,6 +4,7 @@ import { generals, typeNames, factionNames, aimText } from '../data/generals.js'
 import { bonds } from '../data/bonds.js'
 import { formations } from '../data/formations.js'
 import { stratagems } from '../data/stratagems.js'
+import { portrait } from './portraits.js'
 import { statsOf } from '../engine/battle.js'
 
 export const esc = (s) =>
@@ -50,7 +51,7 @@ export function card(u, o = {}) {
     o.cls,
   )
   const label = `${g.name}，${kind(g.type)}，${star} 星${o.chief ? '，主将' : ''}${o.cost ? `，${g.cost} 军粮` : ''}${o.note ? '，' + o.note : ''}`
-  return `<button class="${cls}"${attrs(o)} aria-label="${label}">${emblem(g.type)}<span class="c-idx"><b class="c-ty">${typeNames[g.type]}</b><span class="c-st">${down(stars(star))}</span></span><span class="c-nm n${Math.min(g.name.length, 4)}">${down(g.name)}</span>${
+  return `<button class="${cls}"${attrs(o)} aria-label="${label}">${portrait(u.key)}<span class="foil"></span>${emblem(g.type)}<span class="c-idx"><b class="c-ty">${typeNames[g.type]}</b><span class="c-st">${down(stars(star))}</span></span><span class="c-nm n${Math.min(g.name.length, 4)}">${down(g.name)}</span>${
     o.cost ? `<span class="c-cost">${g.cost}</span>` : ''
   }${o.chief ? '<span class="c-flag">帅</span>' : ''}${
     o.note ? `<span class="c-note${o.noteDim ? ' dim' : ''}">${o.note}</span>` : ''

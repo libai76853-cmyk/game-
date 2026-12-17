@@ -99,7 +99,7 @@ const lessons = [
     id: 'move',
     where: 'prep',
     when: (run, g) => open.formation(g, run),
-    text: () => '换位置：点你的一张牌，再点一个格子。不会摆，就点「阵法」里的「军师代摆」。',
+    text: () => '换位置：点你的一张牌，再点一个格子。「问军师」会针对敌阵推荐换位。',
   },
   {
     id: 'stratagem',
@@ -190,7 +190,7 @@ export function advice(run, g) {
           ? '有更好的摆法：让最强的牌上阵，站成阵。'
           : '手牌里有更强的人。让军师替你换上去。',
         act: 'array',
-        label: '军师代摆',
+        label: '快速成阵',
       }
     if (c.kind === 'refresh' && shop)
       return {

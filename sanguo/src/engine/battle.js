@@ -468,6 +468,8 @@ export function fight(left, right) {
     if (over !== null) break
     // 回合结束：灼烧，回复，状态减一回合
     for (const u of units.filter((x) => !x.dead && x.burn)) {
+      // 先结算的灼烧可能触发桃园结义，追加行动会击败排在后面的人。
+      if (u.dead || !u.burn) continue
       const b = u.burn
       const boost = fx.reduce((m, e) => m * (e.burnBoost?.(u, b) || 1), 1)
       hit(null, u, { kind: 'zhi', flat: b.power * boost, tag: 'burn' })
