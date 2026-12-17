@@ -1,7 +1,8 @@
 // 界面入口。规则都在 src/run.js 和 src/engine/ 里，这里只负责画出来、把点击翻译成规则里的动作。
 // 画法很直接：每做一个动作，整页重画一遍。只有战斗回放是逐条改画面的（见 replay.js）。
-// 手机优先。整军界面从上到下是：敌阵、我阵、营帐、几个标签（招人、阵法、计策、羁绊），
-// 底下粘着一条「军师 + 开战」。点任何一个人都是先看他是谁，要做的事是底栏里的按钮。
+// 手机优先，卡牌式：看得见的东西都是牌（见 view.js）。整军界面从上到下是：敌人的牌、我的牌、
+// 几个标签（招人、阵法、计策、羁绊），屏幕底部粘着一条「军师的话 + 手牌 + 开战」。
+// 点任何一张牌都是先看它是谁，要做的事是底栏里的按钮；手牌也可以直接拖到阵上。
 // 第一次玩的人由军师一步一步带（见 guide.js），没教到的东西先不显示。
 import './style.css'
 import * as R from '../run.js'
@@ -11,7 +12,7 @@ import { formations } from '../data/formations.js'
 import { factions, bonds } from '../data/bonds.js'
 import { stratagems } from '../data/stratagems.js'
 import { economy, acts, encounters, battles } from '../data/campaign.js'
-import { tok, board, lanes, info, brief, shape, stars, grade, kind, esc } from './view.js'
+import { card, itemCard, itemName, sprite, board, lanes, info, brief, stars, esc } from './view.js'
 import { createReplay } from './replay.js'
 import * as G from './guide.js'
 import { debrief } from './review.js'
@@ -52,7 +53,10 @@ const ui = {
   confirm: false,
   sheet: null,
   taught: 0, // 这一次整军已经点了几回「知道了」
+  flip: null, // 刚被探马翻开的牌：{ foe, cells }，画一次就清掉
+  fly: {}, // 这一次重画里，哪张牌是从哪张牌变来的（招来的牌从「招人」那一排飞进手里）
 }
+const dealt = {} // 每一处的牌是哪一批：换了一批才放发牌的动作
 
 const save = () => store.set('jzlz.run', run)
 const saveGuide = () => store.set('jzlz.guide', guide)
@@ -65,7 +69,7 @@ const cellName = (c) => `${rowNames[Math.floor(c / 3)]}排${colNames[c % 3]}路`
 const lordPlain = {
   liubei: ['耐打', '每回合给伤得最重的自己人回血'],
   caocao: ['抢先手', '你最快的那个人，一定全场第一个出手'],
-  sunquan: ['会过日子', '每仗免费换一批卡；遣散武将全额退粮'],
+  sunquan: ['会过日子', '每仗免费换一批牌；遣散武将全额退粮'],
 }
 
 // ── 动作 ─────────────────────────────────────────────────────────
@@ -106,9 +110,9 @@ const actions = {
         : type === 'stratagem'
           ? { name: stratagems[key].name, meta: '计策', text: stratagems[key].text }
           : {
-              name: '没看清',
-              meta: '',
-              text: '只看得见这里站着一个人。派探马就能看清是谁；跟他打过一次，也就认得了。',
+              name: '扣着的牌',
+              meta: '没看清的敌人',
+              text: '只看得见这里有一张牌。派探马就能翻开；跟他打过一次，也就认得了。',
             }
     ui.sheet = { kind: 'note', ...it }
     return drawSheet()
@@ -146,8 +150,12 @@ const actions = {
     if (ui.sel?.kind === 'shop') ui.sel = null
   },
   scout(id) {
-    if (!R.scout(run, id)) tell(run.scouts < 1 ? '探马用完了。' : '这一路已经探过了。')
-    else if (ui.sel?.kind === 'foe') ui.sel = null
+    const hid = R.intel(run, id)
+      .units.filter((u) => !u.known)
+      .map((u) => u.cell)
+    if (!R.scout(run, id)) return tell(run.scouts < 1 ? '探马用完了。' : '这一路已经探过了。')
+    ui.flip = { foe: id, cells: hid }
+    if (ui.sel?.kind === 'foe') ui.sel = null
   },
   choose(id) {
     R.choose(run, id)
@@ -165,34 +173,34 @@ const actions = {
       ui.sel = a === b ? null : { kind: 'unit', id }
       return
     }
-    // 两个人里至少一个在场上：换位置
+    // 两张牌里至少一张在阵上：换位置
     const ok = a.cell === null ? R.place(run, a.id, b.cell) : R.place(run, b.id, a.cell)
     if (ok) ui.sel = null
-    else tell('主公必须在场，不能换下去。')
+    else tell('主公必须在阵上，不能换下去。')
   },
   cell(arg) {
     const u = ui.sel?.kind === 'unit' ? byId(ui.sel.id) : null
-    if (!u) return tell('先点你的一个人，再点要去的格子。')
+    if (!u) return tell('先点你的一张牌，再点要去的格子。')
     if (R.place(run, u.id, +arg)) ui.sel = null
-    else tell(`这一仗最多上 ${R.command(run)} 人。先点场上的一个人，和他对调。`)
+    else tell(`这一仗最多上 ${R.command(run)} 人。点阵上的一张牌，和他对调。`)
   },
   bench() {
     const u = ui.sel?.kind === 'unit' ? byId(ui.sel.id) : null
     if (!u || u.cell === null) return
     if (R.place(run, u.id, null)) ui.sel = null
-    else tell('主公必须在场。')
+    else tell('主公必须在阵上。')
   },
   benchit(arg) {
     if (R.place(run, +arg, null)) ui.sel = null
-    else tell('主公必须在场。')
+    else tell('主公必须在阵上。')
   },
   field(arg) {
     const u = byId(+arg)
     if (R.field(run).length >= R.command(run))
-      return tell(`这一仗最多上 ${R.command(run)} 人，场上满了。再点场上的一个人，和他对调。`)
+      return tell(`这一仗最多上 ${R.command(run)} 人，阵上满了。再点阵上的一张牌，和他对调。`)
     if (R.place(run, u.id, R.seat(run, u.key))) ui.sel = null
   },
-  // 让营帐里的人上阵，填满空位
+  // 让手牌上阵，填满空位
   fill() {
     const n = R.muster(run)
     if (!n) return
@@ -205,7 +213,7 @@ const actions = {
     R.array(run)
     ui.sel = null
     tell(
-      `摆好了${run.formation ? '，' + formations[run.formation].name + '阵' : ''}。想自己调：点人，再点格子。`,
+      `摆好了${run.formation ? '，' + formations[run.formation].name + '阵' : ''}。想自己调：点一张牌，再点格子。`,
     )
   },
   shop(arg) {
@@ -215,26 +223,25 @@ const actions = {
   },
   buy(arg) {
     const i = +arg
-    const card = run.shop[i]
+    const item = run.shop[i]
     const before = new Set(run.roster.map((u) => u.id))
     if (!R.buy(run, i))
       return tell(
-        run.grain < generals[card.key].cost
-          ? '军粮不够。'
-          : '营帐满了。先遣散一个人，或者让人上阵。',
+        run.grain < generals[item.key].cost ? '军粮不够。' : '手牌满了。先遣散一张，或者让人上阵。',
       )
     G.did(guide, 'buy')
     saveGuide()
     ui.sel = null
     const fresh = run.roster.find((u) => !before.has(u.id))
-    const name = generals[card.key].name
+    const name = generals[item.key].name
+    if (fresh) ui.fly['u' + fresh.id] = 's' + i
     if (!fresh) {
-      const top = Math.max(...run.roster.filter((u) => u.key === card.key).map((u) => u.star))
+      const top = Math.max(...run.roster.filter((u) => u.key === item.key).map((u) => u.star))
       return tell(`两张${name}合成了 ${stars(top)}，属性大涨。`)
     }
     if (R.field(run).length < R.command(run) && R.place(run, fresh.id, R.seat(run, fresh.key)))
       tell(`${name}上阵了，站在${cellName(fresh.cell)}。`)
-    else tell(`${name}进了营帐。场上满了，要换人才能上。`)
+    else tell(`${name}进了手牌。阵上满了，要换人才能上。`)
   },
   sell(arg) {
     const u = byId(+arg)
@@ -262,7 +269,7 @@ const actions = {
     ui.sel = null
   },
   fight() {
-    if (!R.battle(run)) return tell('场上没有人。')
+    if (!R.battle(run)) return tell('阵上没有人。')
     G.did(guide, 'fight')
     saveGuide()
     ui.sel = null
@@ -304,12 +311,19 @@ const actions = {
     }
     scrollTo(0, 0)
   },
+  // 战利品：点一下是看，再点一下（或者点「拿这张」）才拿走
+  loot(arg) {
+    const i = +arg
+    if (ui.sel?.kind === 'loot' && ui.sel.i === i) return actions.claim(arg)
+    ui.sel = { kind: 'loot', i }
+  },
   claim(arg) {
     const item = run.loot[+arg]
     if (!R.claim(run, +arg)) return
     G.did(guide, 'claim')
     saveGuide()
-    if (item.type === 'general') tell(`${generals[item.key].name}来了，先在营帐里。`)
+    ui.sel = null
+    if (item.type === 'general') tell(`${generals[item.key].name}来了，先在手牌里。`)
     scrollTo(0, 0)
   },
   again() {
@@ -320,6 +334,7 @@ const actions = {
 }
 
 app.addEventListener('click', (e) => {
+  if (swallow) return (swallow = false)
   const el = e.target.closest('[data-act]')
   if (!el || el.disabled) return
   // 点说明页里面不算点到了后面的遮罩
@@ -327,12 +342,85 @@ app.addEventListener('click', (e) => {
   const act = el.dataset.act
   ui.msg = ''
   if (act !== 'drop') ui.confirm = false
+  const before = snap()
   if (actions[act]?.(el.dataset.arg) === false) return
   save()
   render()
+  glide(before)
 })
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ui.sheet) actions.close()
+})
+
+// ── 拖牌 ─────────────────────────────────────────────────────────
+// 整军的时候，手牌可以直接拖到阵上：拖到空位是放下，拖到另一张牌上是对调，拖回手牌区是收回。
+// 没拖出十个像素就松手，算点了一下，走上面的点击。阵上的牌只有用鼠标才能拖：
+// 手机上阵占了大半个屏幕，手指在上面划是要滚动页面的。
+let drag = null
+let swallow = false // 拖完松手以后浏览器还会补一个点击，吃掉它
+function endDrag() {
+  drag?.ghost?.remove()
+  drag?.el.classList.remove('lifted')
+  if (drag?.ghost) app.querySelector('.board.mine')?.classList.remove('placing', 'swap')
+  drag = null
+}
+app.addEventListener('pointerdown', (e) => {
+  if (e.button > 0 || ui.title || run?.phase !== 'prep') return
+  const el = e.target.closest('.card[data-act="unit"]')
+  if (!el || (e.pointerType !== 'mouse' && !el.closest('.hand'))) return
+  drag = { el, id: +el.dataset.arg, x: e.clientX, y: e.clientY, pid: e.pointerId, ghost: null }
+})
+addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pid) return
+  const dx = e.clientX - drag.x
+  const dy = e.clientY - drag.y
+  if (!drag.ghost) {
+    if (Math.hypot(dx, dy) < 10) return
+    const r = drag.el.getBoundingClientRect()
+    const g = drag.el.cloneNode(true)
+    g.className = g.className.replace(/\b(sel|pulse)\b/g, '') + ' drag'
+    for (const a of ['data-act', 'data-k', 'data-fid']) g.removeAttribute(a)
+    Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', height: r.height + 'px' })
+    g.style.setProperty('--cw', r.width + 'px')
+    app.append(g)
+    drag.ghost = g
+    drag.el.classList.add('lifted')
+    // 阵上还有空位（或者拖的本来就是阵上的牌）：空格亮起来。满了：只能和阵上的牌对调，那些牌亮起来
+    const u = byId(drag.id)
+    const room = u && (u.cell !== null || R.field(run).length < R.command(run))
+    app.querySelector('.board.mine')?.classList.add(room ? 'placing' : 'swap')
+  }
+  drag.ghost.style.transform = `translate(${dx}px, ${dy}px)`
+})
+addEventListener('pointercancel', endDrag)
+// 手牌上写了 touch-action: none。这里再拦一道：拖着牌的时候页面不跟着滚
+addEventListener('touchmove', (e) => drag && e.cancelable && e.preventDefault(), { passive: false })
+addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.pid) return
+  if (!drag.ghost) return (drag = null)
+  const u = byId(drag.id)
+  const at = drag.ghost.getBoundingClientRect()
+  const under = document.elementFromPoint(e.clientX, e.clientY)
+  const cell = under?.closest('.board.mine .cell')
+  const before = snap()
+  before.map.set('u' + drag.id, at)
+  endDrag()
+  swallow = true
+  setTimeout(() => (swallow = false), 400)
+  if (!u) return
+  ui.msg = ''
+  if (cell) {
+    if (R.place(run, u.id, +cell.dataset.cell)) ui.sel = null
+    else if (u.cell === null && R.field(run).length >= R.command(run))
+      tell(`这一仗最多上 ${R.command(run)} 人。拖到阵上的一张牌上，和他对调。`)
+    else if (u.cell !== +cell.dataset.cell) tell('主公必须在阵上。')
+  } else if (under?.closest('.hand') && u.cell !== null) {
+    if (R.place(run, u.id, null)) ui.sel = null
+    else tell('主公必须在阵上。')
+  } else ui.sel = { kind: 'unit', id: u.id }
+  save()
+  render()
+  glide(before)
 })
 
 // ── 顶栏 ─────────────────────────────────────────────────────────
@@ -361,12 +449,12 @@ function res() {
   </div>`
 }
 
-// ── 说明页：怎么玩、一张卡的详情、一条阵法或计策 ─────────────────
+// ── 说明页：怎么玩、一张牌的详情、一条阵法或计策 ─────────────────
 function helpBody() {
   return `<h2 class="h2">怎么玩</h2>
     <ol class="howto">
-      <li><b>招人</b>花军粮招武将。两张同名的自动合成高一星。</li>
-      <li><b>摆阵</b>点你的人，再点格子。前排先挨打。</li>
+      <li><b>招人</b>花军粮招武将牌。两张同名的自动合成高一星。</li>
+      <li><b>摆阵</b>点你的一张牌，再点格子；手牌可以直接拖上去。前排先挨打。</li>
       <li><b>开战</b>仗是自动打的。一方全倒，或者打满八回合，就结束。</li>
     </ol>
     <h3 class="h3">谁打谁</h3>
@@ -378,6 +466,8 @@ function helpBody() {
     </ul>
     <p class="fine">正对面那一路没人，就打最近的一路。</p>
     <p class="tri"><b>枪</b>克<b>骑</b>，<b>骑</b>克<b>弓</b>，<b>弓</b>克<b>枪</b>：克制多打两成半。</p>
+    <h3 class="h3">一张牌怎么看</h3>
+    <p class="fine">左边那条色带是阵营，上面的字是兵种，下面是星。牌框的颜色是品级：铁、铜、银、金。扣着的牌是没看清的敌人。</p>
     <h3 class="h3">一局</h3>
     <p class="fine">九场仗。输一场扣一点军心，三点扣完就败。关隘必须打赢才能过。每仗打完发军粮，存着的军粮还会多生一点。</p>
     <div class="sheet-acts">
@@ -428,12 +518,12 @@ function title() {
     : ''
   return `<section class="hero">
       <h1 class="h1 huge">九州列阵</h1>
-      <p class="lead">招人，摆阵，开打。<br>九场仗，一路打到董卓面前。</p>
+      <p class="lead">招牌，摆阵，开打。<br>九场仗，一路打到董卓面前。</p>
       ${cont}
     </section>
     <section>
-      <h2 class="h2">${run ? '或者另起一局' : '选一位主公'}</h2>
-      <div class="lords">${['liubei', ...lords.filter((k) => k !== 'liubei')].map(lordCard).join('')}</div>
+      <h2 class="h2">${run ? '或者另起一局' : '选一张主公牌'}</h2>
+      <div class="lords" data-deal="lords|1">${['liubei', ...lords.filter((k) => k !== 'liubei')].map(lordCard).join('')}</div>
     </section>`
 }
 function lordCard(key) {
@@ -445,25 +535,29 @@ function lordCard(key) {
     : key === 'liubei' && !record.runs
       ? '<em class="badge new">第一次玩选他</em>'
       : ''
-  return `<button class="lord f-${g.faction}" data-act="lord" data-arg="${key}" data-k="lord-${key}">
-    <span class="nm">${g.name}</span>
-    <span class="what"><b>${factionNames[g.faction]} · ${style}</b>${badge}<span>${plain}</span></span>
-    <span class="go" aria-hidden="true">起兵</span>
-  </button>`
+  return `<div class="lord f-${g.faction}" data-act="lord" data-arg="${key}">
+    ${card({ key, star: 1 }, { act: 'lord', arg: key, k: 'lord-' + key, chief: true })}
+    <b>${factionNames[g.faction]} · ${style}</b>
+    <p>${plain}</p>
+    ${badge}
+  </div>`
 }
 
 // ── 军情：挑一路敌人 ─────────────────────────────────────────────
 function foeBoard(f, o = {}) {
   return board('foe', f.units, {
     cls: o.cls,
+    deal: o.deal,
     cellCls: (c) => (o.aim === c ? 'aim' : ''),
-    tok: (u) =>
-      tok(u, {
+    card: (u) =>
+      card(u, {
         chief: u.known && u.key === f.chief,
         act: o.act?.(u),
         arg: o.arg?.(u),
         k: `${f.id}-${u.cell}`,
         sel: o.sel === u.cell,
+        // 刚被探马翻开的那几张，放一下翻牌的动作
+        cls: u.known && ui.flip?.foe === f.id && ui.flip.cells.includes(u.cell) ? 'flipin' : '',
       }),
   })
 }
@@ -484,7 +578,7 @@ function foeCard(id) {
   const f = R.intel(run, id)
   const count = {}
   for (const u of f.units) {
-    const t = u.known ? typeNames[generals[u.key].type] : '没看清'
+    const t = u.known ? typeNames[generals[u.key].type] : '扣着'
     count[t] = (count[t] || 0) + 1
   }
   const mix = Object.entries(count)
@@ -492,15 +586,16 @@ function foeCard(id) {
     .join(' · ')
   const hidden = f.units.some((u) => !u.known)
   return `<article class="foe-card${f.gate ? ' gate' : ''}">
-    <header><h2 class="nm">${f.name}</h2><span class="meta">${f.count} 人：${mix}</span></header>
+    <header><h2 class="nm">${f.name}</h2><span class="meta">${f.count} 张牌：${mix}</span></header>
     ${foeBoard(f, {
       cls: 'mini',
+      deal: `intel-${id}|${run.battle}`,
       act: (u) => (u.known ? 'peek' : 'what'),
       arg: (u) => (u.known ? `${u.key}:${u.star}` : 'unknown'),
     })}
     ${f.habit ? `<p class="habit">${f.habit}</p>` : ''}
     <footer>
-      ${hidden ? `<button class="btn small" data-act="scout" data-arg="${id}" data-k="scout-${id}" ${run.scouts < 1 ? 'disabled' : ''}>探马看清（剩 ${run.scouts}）</button>` : '<span></span>'}
+      ${hidden ? `<button class="btn small" data-act="scout" data-arg="${id}" data-k="scout-${id}" ${run.scouts < 1 ? 'disabled' : ''}>探马翻开（剩 ${run.scouts}）</button>` : '<span></span>'}
       <button class="btn primary${mark('choose')}" data-act="choose" data-arg="${id}" data-k="choose-${id}">打这路</button>
     </footer>
   </article>`
@@ -530,7 +625,7 @@ function prepView() {
   if (G.open.stratagem(guide, run))
     foeTags.push(
       f.stratagem === undefined
-        ? '<span class="tag dim">计策没看清</span>'
+        ? '<span class="tag dim">计策牌扣着</span>'
         : f.stratagem
           ? `<button class="tag" data-act="what" data-arg="stratagem:${f.stratagem}" data-k="fs">计策：${stratagems[f.stratagem].name}</button>`
           : '<span class="tag dim">没带计策</span>',
@@ -542,41 +637,32 @@ function prepView() {
       `<button class="tag ${done ? 'ok' : 'no'}" data-act="tab" data-arg="formation" data-k="mf">${formations[run.formation].name}阵${done ? ' ✓' : ' 没成'}</button>`,
     )
 
+  // 手里拿着一张能放下去的牌：空位亮起来
+  const placing = selUnit && (selUnit.cell !== null || mine.length < cmd)
   const myBoard = board('mine', mine, {
+    cls: placing ? 'placing' : '',
+    deal: `mine|${run.battle}`,
     cellCls: (c) =>
       `${want.includes(c) ? (done ? 'shape formed' : 'shape' + mark('shape')) : ''} ${aimMine === c ? 'aim' : ''}`,
-    tok: (u) =>
-      tok(u, {
+    card: (u) =>
+      card(u, {
         chief: u.key === run.lord,
         sel: selUnit === u,
         act: 'unit',
         arg: u.id,
         k: 'u' + u.id,
+        fid: 'u' + u.id,
       }),
     empty: (c) =>
       `<button class="slot" data-act="cell" data-arg="${c}" data-k="c${c}" aria-label="${cellName(c)}，空位"></button>`,
   })
 
-  let benchRow = ''
-  if (G.open.shop(guide, run)) {
-    const benched = R.bench(run)
-    let slots = benched
-      .map(
-        (u) =>
-          `<div class="cell${mark('bench')}">${tok(u, { sel: selUnit === u, act: 'unit', arg: u.id, k: 'u' + u.id })}</div>`,
-      )
-      .join('')
-    for (let i = benched.length; i < economy.bench; i++)
-      slots += `<div class="cell"><button class="slot" data-act="bench" data-k="bench${i}" aria-label="营帐空位"></button></div>`
-    benchRow = `<div class="bench" aria-label="营帐：没上阵的人"><span class="row-tag">营</span><div class="bench-cells">${slots}</div></div>`
-  }
-
   return `<div class="prep">
-    <section class="field" aria-label="沙盘">
+    <section class="field" aria-label="牌桌">
       <div class="side-head foe"><b>敌 · ${f.name}</b>${foeTags.join('')}
-        ${hidden ? `<button class="btn small scout${mark('scout')}" data-act="scout" data-arg="${f.id}" data-k="scout" ${run.scouts < 1 ? 'disabled' : ''}>探马（剩 ${run.scouts}）</button>` : ''}</div>
+        ${hidden ? `<button class="btn small scout${mark('scout')}" data-act="scout" data-arg="${f.id}" data-k="scout" ${run.scouts < 1 ? 'disabled' : ''}>探马翻开（剩 ${run.scouts}）</button>` : ''}</div>
       ${foeBoard(f, {
-        cls: 'compact',
+        deal: `foe|${run.battle}:${f.id}`,
         act: () => 'foe',
         arg: (u) => u.cell,
         aim: aimFoe,
@@ -585,17 +671,32 @@ function prepView() {
       ${lanes()}
       ${myBoard}
       <div class="side-head mine"><b>我</b><span class="count">上阵 ${mine.length}/${cmd}</span>${myTags.join('')}</div>
-      ${benchRow}
     </section>
     ${office()}
   </div>
-  <div class="dock"><div class="dock-in">${msgHtml()}${
-    selection() ||
-    `${coachHtml(coach)}<button class="btn primary big fight${mark('fight')}" data-act="fight" data-k="fight">开战</button>`
-  }</div></div>`
+  <div class="dock"><div class="dock-in">${msgHtml()}${selection() || coachHtml(coach)}${tray(selUnit)}</div></div>`
+}
+// 屏幕底部那一条的下半截：手牌和「开战」。还没教到招人的时候没有手牌，只有「开战」。
+function tray(selUnit) {
+  const fight = `<button class="btn primary big fight${mark('fight')}" data-act="fight" data-k="fight">开战</button>`
+  if (!G.open.shop(guide, run)) return `<div class="tray solo">${fight}</div>`
+  const hand = R.bench(run)
+  const cards = hand
+    .map((u) =>
+      card(u, {
+        sel: selUnit === u,
+        act: 'unit',
+        arg: u.id,
+        k: 'u' + u.id,
+        fid: 'u' + u.id,
+        cls: mark('bench').trim(),
+      }),
+    )
+    .join('')
+  return `<div class="tray${hand.length ? '' : ' bare'}"><div class="hand" style="--n:${Math.max(2, hand.length)}" data-act="bench" aria-label="手牌：没上阵的牌">${cards || '<span class="hand-empty">招来的牌先到这里</span>'}</div>${fight}</div>`
 }
 
-// 棋盘下面的几个标签。没教到的不显示；只有一个的时候不画标签条。
+// 牌桌下面的几个标签。没教到的不显示；只有一个的时候不画标签条。
 function office() {
   const tabs = [
     ['shop', '招人', G.open.shop(guide, run)],
@@ -615,14 +716,14 @@ function office() {
         run.formation,
         '金框的格子都站上人，阵才算成。',
       ) +
-      '<button class="btn small gold array" data-act="array" data-k="array">军师代摆：最强的人上场，站成阵</button>',
+      '<button class="btn small gold array" data-act="array" data-k="array">军师代摆：最强的牌上阵，站成阵</button>',
     stratagem: () =>
       choicePanel(
         'stratagem',
         run.stratagems,
         stratagems,
         run.stratagem,
-        '每仗带一条，开打以后自己发动。',
+        '每仗带一张，开打以后自己发动。',
       ),
     bonds: bondPanel,
   }[ui.tab]()
@@ -637,35 +738,42 @@ function office() {
       : `<h2 class="office-title">${tabs[0][1]}</h2>`
   return `<section class="office" aria-label="军务">${bar}<div class="tab-body">${body}</div></section>`
 }
+// 「招人」那一排：这一批能招的牌。牌脊最下面的金数字是要花的军粮。
 function shopPanel() {
   const cards = run.shop
-    .map((card, i) => {
-      if (card.sold) return '<div class="card sold">已招</div>'
-      const g = generals[card.key]
-      const twin = run.roster.some((u) => u.key === card.key && u.star === 1)
-      const own = run.roster.some((u) => u.key === card.key)
-      const sel = ui.sel?.kind === 'shop' && ui.sel.i === i
-      const poor = run.grain < g.cost
-      return `<button class="card f-${g.faction}${sel ? ' sel' : ''}${poor ? ' poor' : mark('shop') || mark('shop-' + i)}" data-act="shop" data-arg="${i}" data-k="s${i}" aria-label="${g.name}，${kind(g.type)}，${g.cost} 军粮">
-        <span class="nm${g.name.length > 3 ? ' long' : ''}">${g.name}</span>
-        <span class="ty">${typeNames[g.type]}</span>
-        <span class="cost">${g.cost} 粮</span>
-        ${twin ? '<span class="up">可升星</span>' : own ? '<span class="up dim">已有</span>' : ''}
-      </button>`
+    .map((item, i) => {
+      if (item.sold) return '<div class="gone">已招</div>'
+      const g = generals[item.key]
+      const twin = run.roster.some((u) => u.key === item.key && u.star === 1)
+      const own = run.roster.some((u) => u.key === item.key)
+      return card(
+        { key: item.key, star: 1 },
+        {
+          act: 'shop',
+          arg: i,
+          k: 's' + i,
+          fid: 's' + i,
+          sel: ui.sel?.kind === 'shop' && ui.sel.i === i,
+          cost: true,
+          note: twin ? '可升星' : own ? '已有' : '',
+          noteDim: !twin,
+          cls: run.grain < g.cost ? 'poor' : (mark('shop') || mark('shop-' + i)).trim(),
+        },
+      )
     })
     .join('')
-  return `<div class="shop">${cards}</div>
-    <div class="shop-foot"><span class="mute">两张同名的自动合成高一星</span>
+  return `<div class="shop" data-deal="shop|${run.battle}:${run.shop.map((c) => c.key).join()}">${cards}</div>
+    <div class="shop-foot"><span class="mute">金数字是要花的军粮。两张同名的自动合成高一星</span>
       <button class="btn small" data-act="refresh" data-k="refresh">换一批（${run.freeRefresh ? '免费' : economy.refresh + ' 粮'}）</button></div>`
 }
+// 阵法和计策也是牌：会的都摆出来，亮着金边的是正在用的那张。
 function choicePanel(act, known, table, current, hint) {
-  const chips = known
-    .map(
-      (k) =>
-        `<button class="chip${current === k ? ' on' : ''}" data-act="${act}" data-arg="${k}" data-k="${act}-${k}" aria-pressed="${current === k}">${table[k].cells ? shape(table[k].cells) : ''}${table[k].name}</button>`,
+  const cards = known
+    .map((k) =>
+      itemCard({ type: act, key: k }, { act, arg: k, k: `${act}-${k}`, on: current === k }),
     )
     .join('')
-  return `<div class="chips">${chips}<button class="chip${current ? '' : ' on'}" data-act="${act}" data-arg="" data-k="${act}-none" aria-pressed="${!current}">不用</button></div>
+  return `<div class="cards-row" data-deal="${act}|${known.length}">${cards}<button class="card item k-none${current ? '' : ' on'}" data-act="${act}" data-arg="" data-k="${act}-none" aria-pressed="${!current}">不用</button></div>
     <p class="note">${current ? `<b>${table[current].name}</b>${table[current].text}` : '现在没用。'}</p>
     <p class="fine">${hint}</p>`
 }
@@ -696,18 +804,26 @@ function bondPanel() {
     rows += `<li class="${on ? 'on' : ''}"><b>${b.name}</b><span>${b.text}<span class="who">${names}</span></span></li>`
   }
   return `<ul class="bonds">${rows || '<li><span>还没有。</span></li>'}</ul>
-    <p class="fine">只算上阵的人。亮着的是已经生效的。</p>`
+    <p class="fine">只算上阵的牌。亮着的是已经生效的。</p>`
 }
 
-// 底栏里的「你点的这个人」：三行说明，加上能对他做的事。
+// 底栏里的「你点的这张牌」：三行说明，加上能对它做的事。
 function aimLine(side, cell) {
   const t = R.firstTarget(run, side, cell)
-  if (t === null) return '<p class="aim-line dim">第一下打谁：对面有人没看清，算不出。</p>'
+  if (t === null) return '<p class="aim-line dim">第一下打谁：对面有牌扣着，算不出。</p>'
   const list = side ? R.field(run) : R.intel(run, run.foe).units
   const u = list.find((x) => x.cell === t)
-  const name = u.key ? generals[u.key].name : '那个没看清的人'
-  return `<p class="aim-line">开战第一下打<b>${side ? '你的' : ''}${name}</b><i>（棋盘上标着「先打」）</i></p>`
+  const name = u.key ? generals[u.key].name : '那张扣着的牌'
+  return `<p class="aim-line">开战第一下打<b>${side ? '你的' : ''}${name}</b><i>（牌上标着「先打」）</i></p>`
 }
+const lootText = (it) =>
+  it.type === 'formation'
+    ? formations[it.key].text
+    : it.type === 'stratagem'
+      ? stratagems[it.key].text
+      : it.type === 'grain'
+        ? '拿去招人。'
+        : `能多翻开 ${it.n} 路敌人的牌。`
 function selection() {
   const s = ui.sel
   if (!s) return ''
@@ -722,21 +838,33 @@ function selection() {
     body =
       brief(u.key, u.star) +
       (out
-        ? '<p class="aim-line dim">在营帐里，不上场。点「上阵」，或者点场上的一个人和他对调。</p>'
+        ? '<p class="aim-line dim">还在手牌里，没上阵。点「上阵」，或者点阵上的一张牌和他对调。</p>'
         : aimLine(0, u.cell) +
-          (guide.off ? '' : '<p class="fine">再点一个格子，他就走过去；点另一个人，两人对调。</p>'))
+          (guide.off ? '' : '<p class="fine">再点一个格子，他就过去；点另一张牌，两张对调。</p>'))
     acts =
       (u.key === run.lord
         ? ''
-        : `<button class="btn small${out ? ' gold' : ''}" data-act="${out ? 'field' : 'benchit'}" data-arg="${u.id}" data-k="move">${out ? '上阵' : '下场'}</button>
+        : `<button class="btn small${out ? ' gold' : ''}" data-act="${out ? 'field' : 'benchit'}" data-arg="${u.id}" data-k="move">${out ? '上阵' : '收回手牌'}</button>
            <button class="btn small" data-act="sell" data-arg="${u.id}" data-k="sell">遣散 +${R.refund(run, u)} 粮</button>`) +
       more(u.key, u.star)
   } else if (s.kind === 'shop') {
-    const card = run.shop[s.i]
-    if (!card || card.sold) return ''
-    const g = generals[card.key]
-    body = brief(card.key, 1)
-    acts = `<button class="btn primary${R.canBuy(run, s.i) ? ' pulse' : ''}" data-act="buy" data-arg="${s.i}" data-k="buy" ${R.canBuy(run, s.i) ? '' : 'disabled'}>招募 · ${g.cost} 粮</button>${more(card.key, 1)}`
+    const item = run.shop[s.i]
+    if (!item || item.sold) return ''
+    const g = generals[item.key]
+    body = brief(item.key, 1)
+    acts = `<button class="btn primary${R.canBuy(run, s.i) ? ' pulse' : ''}" data-act="buy" data-arg="${s.i}" data-k="buy" ${R.canBuy(run, s.i) ? '' : 'disabled'}>招募 · ${g.cost} 粮</button>${more(item.key, 1)}`
+  } else if (s.kind === 'loot') {
+    const it = run.loot?.[s.i]
+    if (!it) return ''
+    if (it.type === 'general') {
+      const twin = run.roster.some((u) => u.key === it.key && u.star === 1)
+      body =
+        brief(it.key, 1) + (twin ? '<p class="aim-line">你已经有一张，拿了就合成二星。</p>' : '')
+    } else
+      body = `<div class="brief"><p class="brief-head"><b class="nm">${itemName(it)}</b></p><p class="brief-line">${lootText(it)}</p></div>`
+    acts =
+      `<button class="btn primary pulse" data-act="claim" data-arg="${s.i}" data-k="claim">拿这张</button>` +
+      (it.type === 'general' ? more(it.key, 1) : '')
   } else {
     const u = R.intel(run, run.foe).units.find((x) => x.cell === s.cell)
     if (!u) return ''
@@ -745,7 +873,7 @@ function selection() {
       acts = more(u.key, u.star)
     } else {
       body =
-        '<div class="brief"><p class="brief-head"><b class="nm">没看清</b></p><p class="brief-line">只看得见这里站着一个人。派探马就能看清是谁。</p></div>'
+        '<div class="brief"><p class="brief-head"><b class="nm">扣着的牌</b></p><p class="brief-line">只看得见这里有一张牌。派探马就能翻开。</p></div>'
       acts = `<button class="btn small gold" data-act="scout" data-arg="${run.foe}" data-k="scout2" ${run.scouts < 1 ? 'disabled' : ''}>派探马（剩 ${run.scouts}）</button>`
     }
   }
@@ -901,46 +1029,42 @@ function startReplay() {
 function lootView() {
   const coach = G.lesson(run, guide, 'loot')
   pointer = null
+  const sel = ui.sel?.kind === 'loot' ? ui.sel.i : -1
   const cards = run.loot
-    .map((o, i) => {
-      let type = ''
-      let body = ''
-      let cls = ''
-      if (o.type === 'general') {
-        const g = generals[o.key]
-        const twin = run.roster.some((u) => u.key === o.key && u.star === 1)
-        type = `武将 · ${grade(g.cost)}`
-        cls = 'f-' + g.faction
-        body = `<span class="nm">${g.name}</span><span class="meta">${factions[g.faction].name} · ${kind(g.type)}${twin ? ' · <em>拿了就升星</em>' : ''}</span>
-          <span class="txt"><b>${g.skill.name}</b>${g.skill.text}</span>`
-      } else if (o.type === 'formation') {
-        type = '阵法'
-        body = `<span class="nm">${formations[o.key].name}阵${shape(formations[o.key].cells)}</span><span class="txt">${formations[o.key].text}</span>`
-      } else if (o.type === 'stratagem') {
-        type = '计策'
-        body = `<span class="nm">${stratagems[o.key].name}</span><span class="txt">${stratagems[o.key].text}</span>`
-      } else if (o.type === 'grain') {
-        type = '军粮'
-        body = `<span class="nm num">+${o.n}</span><span class="txt">拿去招人。</span>`
-      } else {
-        type = '探马'
-        body = `<span class="nm num">+${o.n}</span><span class="txt">能多看清 ${o.n} 路敌人。</span>`
-      }
-      return `<button class="loot-card ${cls}" data-act="claim" data-arg="${i}" data-k="loot${i}"><span class="kind">${type}</span>${body}</button>`
-    })
+    .map((o, i) =>
+      itemCard(o, {
+        act: 'loot',
+        arg: i,
+        k: 'loot' + i,
+        sel: sel === i,
+        note:
+          o.type === 'general' && run.roster.some((u) => u.key === o.key && u.star === 1)
+            ? '可升星'
+            : '',
+      }),
+    )
     .join('')
   return `<section class="head">
       <p class="eyebrow">第 ${run.battle + 1} 战 · 打赢了</p>
       <h1 class="h1">战利品</h1>
-      <p class="lead">三样里挑一样，点它就拿走。</p>
+      <p class="lead">三张牌，挑一张带走。</p>
     </section>
-    <div class="loot">${cards}</div>
-    ${coach ? `<div class="dock"><div class="dock-in">${coachHtml(coach)}</div></div>` : ''}`
+    <div class="loot" data-deal="loot|${run.battle}">${cards}</div>
+    <div class="dock"><div class="dock-in">${msgHtml()}${
+      selection() || coachHtml(coach) || '<p class="loot-hint">点一张牌看看，再决定拿不拿。</p>'
+    }</div></div>`
 }
 function endView() {
   const won = run.phase === 'won'
   const team = R.field(run)
-    .map((u) => `<div class="cell">${tok(u, { chief: u.key === run.lord })}</div>`)
+    .map((u) =>
+      card(u, {
+        chief: u.key === run.lord,
+        act: 'peek',
+        arg: `${u.key}:${u.star}`,
+        k: 'end' + u.id,
+      }),
+    )
     .join('')
   return `<section class="hero end ${won ? 'win' : 'lose'}">
       <p class="eyebrow">讨伐董卓 · ${generals[run.lord].name}</p>
@@ -950,7 +1074,7 @@ function endView() {
           ? `九战 ${run.wins} 胜 ${run.losses} 负。董卓伏诛，洛阳的火熄了。`
           : `止步于第 ${run.battle + 1} 战，${encounters[run.last.foe].name}面前。${run.wins} 胜 ${run.losses} 负。`
       }</p>
-      <div class="final">${team}</div>
+      <div class="final" data-deal="final|${run.battle}">${team}</div>
       <button class="btn primary big" data-act="again" data-k="again">再来一局</button>
     </section>`
 }
@@ -972,11 +1096,53 @@ function render() {
     guide.level = run.battle
     saveGuide()
   }
-  app.innerHTML = `${bar()}<main class="page">${screen()}</main><div id="sheet">${sheetHtml()}</div>`
+  app.innerHTML = `${sprite}${bar()}<main class="page">${screen()}</main><div id="sheet">${sheetHtml()}</div>`
+  ui.flip = null
+  // 换了一批牌的地方，放一下发牌的动作；同一批牌重画的时候不放
+  for (const el of app.querySelectorAll('[data-deal]')) {
+    const [name, key] = el.dataset.deal.split('|')
+    if (dealt[name] === key) continue
+    dealt[name] = key
+    el.classList.add('deal')
+  }
   if (focus) app.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true })
   if (run && !ui.title && run.phase === 'result') startReplay()
   const lit = app.querySelector('.pulse')
   if (lit) reveal(lit)
+}
+// 牌从哪儿来到哪儿去：重画之前记下每张牌在屏幕上的位置（snap），
+// 重画之后让它从老位置滑到新位置（glide）。换了画面或者页面滚动过，就不滑。
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const where = () => (run && !ui.title ? run.phase : 'title')
+function snap() {
+  const map = new Map()
+  for (const el of app.querySelectorAll('[data-fid]'))
+    map.set(el.dataset.fid, el.getBoundingClientRect())
+  return { map, y: scrollY, where: where() }
+}
+function glide(before) {
+  const from = ui.fly
+  ui.fly = {}
+  if (calm() || before.y !== scrollY || before.where !== where()) return
+  for (const el of app.querySelectorAll('[data-fid]')) {
+    const a = before.map.get(from[el.dataset.fid] || el.dataset.fid)
+    if (!a || !el.animate) continue
+    const b = el.getBoundingClientRect()
+    const dx = a.left - b.left
+    const dy = a.top - b.top
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) continue
+    el.animate(
+      [
+        {
+          transform: `translate(${dx}px, ${dy}px) scale(${a.width / b.width})`,
+          transformOrigin: '0 0',
+          zIndex: 9,
+        },
+        { transform: 'none', transformOrigin: '0 0', zIndex: 9 },
+      ],
+      { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+    )
+  }
 }
 // 把军师指着的东西滚到看得见的地方：底栏是粘在屏幕底下的，会盖住它后面的东西。
 function reveal(el) {
@@ -985,8 +1151,7 @@ function reveal(el) {
   const top = app.querySelector('.bar')
   root.style.scrollPaddingBottom = (dock ? dock.offsetHeight : 0) + 12 + 'px'
   root.style.scrollPaddingTop = (top ? top.offsetHeight : 0) + 12 + 'px'
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-  el.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' })
+  el.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
 }
 
 function start(data) {

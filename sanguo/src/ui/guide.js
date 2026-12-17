@@ -13,7 +13,7 @@ export const fresh = () => ({ level: 0, seen: {}, off: false })
 // 没讲到的不算教过，留到下一仗。
 export const pace = { prep: 2, battle: 4 }
 
-// 整军界面上的东西是一样一样放出来的：第一仗只有棋盘和「开战」。
+// 整军界面上的东西是一样一样放出来的：第一仗只有两边的牌和「开战」。
 // 提前拿到了新阵法、新计策的，对应的那一栏也提前打开。
 export const open = {
   shop: (g) => g.off || g.level >= 1,
@@ -48,13 +48,13 @@ const lessons = [
     id: 'peek',
     where: 'intel',
     when: (run) => run.battle >= 1,
-    text: () => '点棋盘上的敌人，可以看他是谁、怎么打。',
+    text: () => '点一张敌人的牌，可以看他是谁、怎么打。',
   },
   {
     id: 'prep',
     where: 'prep',
     when: (run, g) => !open.shop(g, run),
-    text: () => '上面是敌人，下面是你的人。仗是自动打的，先看一场：点「开战」。',
+    text: () => '上面是敌人的牌，下面是你的牌。仗是自动打的，先看一场：点「开战」。',
     target: 'fight',
     until: 'fight',
   },
@@ -63,7 +63,7 @@ const lessons = [
     where: 'prep',
     when: (run, g) => open.shop(g, run) && room(run) > 0 && R.bench(run).length > 0,
     text: (run) =>
-      `${generals[R.bench(run)[0].key].name}还在营帐里，这一仗还能再上 ${room(run)} 人。点「让他上阵」。`,
+      `${generals[R.bench(run)[0].key].name}还在你的手牌里，这一仗还能再上 ${room(run)} 人。点「让他上阵」。`,
     act: 'fill',
     label: '让他上阵',
     until: 'fill',
@@ -74,8 +74,8 @@ const lessons = [
     when: (run, g) => open.shop(g, run) && canAfford(run),
     text: (run) =>
       room(run) > 0
-        ? `这一仗能上 ${R.command(run)} 人，你只有 ${R.field(run).length} 人。点下面的一张卡，再点「招募」。`
-        : '军粮可以招人：点下面的一张卡，再点「招募」。',
+        ? `这一仗能上 ${R.command(run)} 人，你只有 ${R.field(run).length} 人。点下面的一张牌，再点「招募」。`
+        : '军粮可以招人：点下面的一张牌，再点「招募」。',
     target: 'shop',
     until: 'buy',
   },
@@ -83,7 +83,7 @@ const lessons = [
     id: 'bench',
     where: 'prep',
     when: (run, g) => open.shop(g, run) && R.bench(run).length > 0 && room(run) <= 0,
-    text: () => '场上满了，新来的在营帐里等着。要换人：点营帐里的他，再点场上的一个人。',
+    text: () => '阵上满了，新来的牌留在手里。要换人：点手里的牌，再点阵上的一张。',
     target: 'bench',
     now: true,
   },
@@ -99,20 +99,20 @@ const lessons = [
     id: 'move',
     where: 'prep',
     when: (run, g) => open.formation(g, run),
-    text: () => '换位置：点你的一个人，再点一个格子。不会摆，就点「阵法」里的「军师代摆」。',
+    text: () => '换位置：点你的一张牌，再点一个格子。不会摆，就点「阵法」里的「军师代摆」。',
   },
   {
     id: 'stratagem',
     where: 'prep',
     when: (run, g) => open.stratagem(g, run),
-    text: () => '「计策」每仗带一条，开打以后自己发动。在下面的「计策」里换。',
+    text: () => '「计策」也是牌，每仗带一张，开打以后自己发动。在下面的「计策」里换。',
     target: 'tab-stratagem',
   },
   {
     id: 'scout',
     where: 'prep',
     when: (run) => run.battle >= 3 && run.scouts > 0 && hidden(run),
-    text: () => '「？」是没看清的敌人。点「探马」就能看清。探马用一次少一次。',
+    text: () => '扣着的牌是没看清的敌人。点「探马」翻开。探马用一次少一次。',
     target: 'scout',
   },
   {
@@ -126,13 +126,13 @@ const lessons = [
     id: 'aim',
     where: 'prep',
     when: (run, g) => open.shop(g, run) && run.battle >= 1,
-    text: () => '点一个敌人，能看到他第一下打你的谁。点你自己的人也一样。',
+    text: () => '点一张敌人的牌，能看到他第一下打你的谁。点你自己的牌也一样。',
   },
   {
     id: 'loot',
     where: 'loot',
     when: () => true,
-    text: () => '打赢了有战利品，三样里挑一样。拿不准就挑武将。',
+    text: () => '打赢了有战利品：三张牌里挑一张。点一张看看，再点「拿这张」。拿不准就挑武将。',
     until: 'claim',
   },
 ]
@@ -173,7 +173,7 @@ export function advice(run, g) {
     }
     if (c.kind === 'muster' && shop)
       return {
-        text: `还能再上 ${c.room} 人，营帐里有人等着。`,
+        text: `还能再上 ${c.room} 人，手牌里有人等着。`,
         act: 'fill',
         label: '让他们上阵',
       }
@@ -181,14 +181,14 @@ export function advice(run, g) {
       if (c.why === 'star')
         return { text: `再招一张${who.name}：两张同名的合成二星，强一大截。`, ...hire }
       if (c.why === 'room')
-        return { text: `还能再上 ${c.room} 人。点下面的卡招人。`, target: 'shop' }
-      return { text: `招贤馆里的${who.name}，比你场上的${generals[c.than].name}强。`, ...hire }
+        return { text: `还能再上 ${c.room} 人。点下面的牌招人。`, target: 'shop' }
+      return { text: `下面那张${who.name}，比你阵上的${generals[c.than].name}强。`, ...hire }
     }
     if (c.kind === 'array' && shop)
       return {
         text: open.formation(g, run)
-          ? '有更好的摆法：让最强的人上场，站成阵。'
-          : '营帐里有更强的人。让军师替你换上去。',
+          ? '有更好的摆法：让最强的牌上阵，站成阵。'
+          : '手牌里有更强的人。让军师替你换上去。',
         act: 'array',
         label: '军师代摆',
       }
@@ -196,7 +196,7 @@ export function advice(run, g) {
       return {
         text: c.free
           ? '这一批没有想要的？可以免费换一批。'
-          : `军粮还有 ${run.grain}。换一批卡，找能升星的。`,
+          : `军粮还有 ${run.grain}。换一批牌，找能升星的。`,
         act: 'refresh',
         label: c.free ? '换一批（免费）' : '换一批（1 粮）',
       }
@@ -229,7 +229,7 @@ export function battleTip(e, who, g, told = 0) {
     )
   }
   if (e.t === 'act' && e.kind === 'skill')
-    return tip('b-skill', '名字下面的小菱形攒满了，就放一次<b>绝技</b>。', { src: e.id })
+    return tip('b-skill', '牌下面那排小菱形攒满了，就放一次<b>绝技</b>。', { src: e.id })
   if (e.t === 'die' && who(e.id).chief)
     return tip('b-chief', '带「帅」字的是主将。主将倒了，他那一边全军武力、智力少三成。', {
       dst: e.id,

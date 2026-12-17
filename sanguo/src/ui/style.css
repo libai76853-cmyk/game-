@@ -1,5 +1,6 @@
-/* 版式：手机优先，一列。整军界面从上到下是敌阵、我阵、营帐、标签，底下粘着一条「军师 + 开战」。
-   宽屏时整军界面分成左边的沙盘和右边的标签两栏，其余界面还是居中的一列。 */
+/* 版式：手机优先，一列，像一张牌桌。整军界面从上到下是敌人的牌、我的牌、几个标签（招人、阵法、计策、羁绊），
+   屏幕底部粘着一条：军师的话、手牌、「开战」。宽屏时整军界面分成左边的牌桌和右边的标签两栏。
+   牌面是宣纸色，桌面是黛青；朱砂是主操作和敌方，金是选中、星和军师。 */
 :root {
   color-scheme: dark;
   --ink: #0d1216; /* 底：黛青近墨 */
@@ -7,6 +8,7 @@
   --slate-2: #1f2a34; /* 抬高一层：令牌、卡 */
   --line: #2f3e4b;
   --paper: #ece4d1; /* 字：宣纸白 */
+  --sumi: #221d16; /* 牌面上的字：墨 */
   --soft: #cfc8b7;
   --mute: #96a3ad;
   --cinnabar: #d04a33; /* 朱砂：主操作、敌方 */
@@ -19,7 +21,8 @@
   --brush: 'Ma Shan Zheng', 'STKaiti', 'KaiTi', 'Kaiti SC', 'BiauKai', serif;
   --body:
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
-  --tag: 1.15rem; /* 棋盘左边「前中后」那一列的宽度 */
+  --tag: 1.15rem; /* 九宫格左边「前中后」那一列的宽度 */
+  --cw: 60px; /* 阵上一张牌的宽度。别的地方（手牌、招人那一排……）各自另定 */
   --gap: 5px;
 }
 * {
@@ -77,17 +80,22 @@ em {
 .dim {
   color: var(--mute);
 }
+/* --fc 是阵营色，写在深色底上；--fd 是它压暗的一档，当牌脊，上面写白字 */
 .f-wei {
   --fc: var(--wei);
+  --fd: #2c5a9e;
 }
 .f-shu {
   --fc: var(--shu);
+  --fd: #2b7a4b;
 }
 .f-wu {
   --fc: var(--wu);
+  --fd: #b54a22;
 }
 .f-qun {
   --fc: var(--qun);
+  --fd: #6d4a9c;
 }
 
 /* ── 顶栏 ── */
@@ -346,83 +354,375 @@ em {
   font-weight: 600;
 }
 .lords {
-  display: grid;
-  gap: 10px;
+  --cw: min(112px, calc((100vw - 24px - 16px) / 3));
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
 }
 .lord {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 14px 14px 14px 16px;
-  border: 1px solid var(--line);
-  border-left: 6px solid var(--fc);
-  border-radius: 4px;
-  background: var(--slate);
-  text-align: left;
+  align-content: start;
+  justify-items: center;
+  gap: 6px;
+  width: var(--cw);
+  cursor: pointer;
+  text-align: center;
 }
-.lord:hover {
-  border-color: var(--fc);
-}
-.lord .nm {
-  font: 400 40px/1 var(--brush);
+.lord > b {
   color: var(--fc);
-}
-.lord .what {
-  display: grid;
-  gap: 2px;
-  color: var(--soft);
   font-size: 13px;
+  font-weight: 600;
+}
+.lord p {
+  color: var(--soft);
+  font-size: 12px;
   line-height: 1.45;
 }
-.lord .what b {
-  color: var(--paper);
-  font-size: 14px;
-  font-weight: 600;
-}
 .badge {
-  justify-self: start;
-  padding: 1px 7px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
   border-radius: 2px;
-  background: #ffffff14;
   color: var(--mute);
   font-size: 11px;
+  line-height: 1.3;
 }
 .badge.new {
-  background: var(--gold);
-  color: #1a1408;
-  font-weight: 600;
-}
-.lord .go {
-  padding: 8px 10px;
-  border-radius: 3px;
-  background: var(--cinnabar);
-  color: #fff6e6;
-  font: 400 20px/1 var(--brush);
-  writing-mode: vertical-rl;
-  letter-spacing: 0.1em;
+  border-color: var(--gold);
+  background: #dfb55e1f;
+  color: var(--gold);
 }
 
-/* ── 九宫格和令牌 ── */
-.board {
-  --cell: 56px;
-  --nm: 21px;
-  display: grid;
-  grid-template-columns: var(--tag) repeat(3, minmax(0, 1fr));
-  gap: var(--gap);
-  align-items: stretch;
+/* ── 牌 ──
+   大小只看 --cw（牌宽）：九宫格、手牌、招人那一排各自定一个 --cw，牌里的尺寸都用 em，跟着一起缩放。
+   牌面是宣纸色的，摆在深色的桌面上。牌框的颜色是品级，左边那条牌脊是阵营色。 */
+.sprite {
+  position: absolute;
 }
-.board.compact {
-  --cell: 46px;
-  --nm: 18px;
+.card {
+  --edge: #8d949a; /* 一品：铁 */
+  --spine: max(13px, calc(var(--cw) * 0.3));
+  --seal: calc(var(--cw) * 0.24);
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--cw);
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  overflow: hidden;
+  border: max(1.5px, 0.2em) solid var(--edge);
+  border-radius: 0.6em;
+  background: linear-gradient(165deg, #f3ead6 0%, #e4d8bd 55%, #d6c8a8 100%);
+  box-shadow:
+    inset 0 0 0 1px #fff8,
+    0 0.2em 0.5em #000a;
+  color: var(--sumi);
+  font-size: calc(var(--cw) / 6);
+  line-height: 1;
+  text-align: left;
+  transition:
+    transform 0.14s,
+    box-shadow 0.14s;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.card.g-2 {
+  --edge: #b97f4e; /* 二品：铜 */
+}
+.card.g-3 {
+  --edge: #c3ced8; /* 三品：银 */
+}
+.card.g-4,
+.card.g-lord {
+  --edge: var(--gold); /* 四品和主公：金 */
+}
+.card.g-lord {
+  box-shadow:
+    inset 0 0 0 1px #fff8,
+    0 0 0 1px #7a5a1c,
+    0 0.2em 0.6em #000b;
+}
+/* 牌脊 */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--spine);
+  background: var(--fd, #5a6168);
+}
+.c-idx {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  width: var(--spine);
+  padding-top: 0.35em;
+  color: #fff;
+}
+.c-ty {
+  font: 700 max(10px, 1.15em) / 1 var(--body);
+}
+.c-st {
+  display: grid;
+  color: #ffd978;
+  font-size: max(7px, 0.8em);
+  line-height: 0.95;
+}
+.c-nm {
+  position: absolute;
+  inset: 0 0 0 var(--spine);
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  font: 400 1.9em / 1.02 var(--brush);
+}
+.c-nm.n1,
+.c-nm.n2 {
+  font-size: 2.35em;
+}
+.c-nm.n4 {
+  font-size: 1.5em;
+}
+.c-em {
+  position: absolute;
+  right: -0.7em;
+  bottom: -0.5em;
+  width: 4.4em;
+  height: 4.4em;
+  color: var(--fd, #5a6168);
+  opacity: 0.2;
+  pointer-events: none;
+}
+/* 牌脊最下面：招募要花的军粮（金数字），或者主将的「帅」字 */
+.c-cost,
+.c-flag {
+  position: absolute;
+  bottom: calc(var(--cw) * 0.045);
+  left: calc((var(--spine) - var(--seal)) / 2);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--seal);
+  height: var(--seal);
+}
+.c-cost {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe9a8, #d9a531 70%);
+  box-shadow: 0 0 0 1px #7a5a1c;
+  color: #3b2a06;
+  font: 800 max(10px, calc(var(--cw) * 0.18)) / 1 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+.c-flag {
+  border-radius: 15%;
+  background: var(--cinnabar);
+  box-shadow: 0 0 0 1px #fff4e2aa;
+  color: #fff4e2;
+  font: 400 max(9px, calc(var(--cw) * 0.18)) / 1 var(--brush);
+}
+/* 阵法、计策牌没有牌脊：「用」字盖在右上角 */
+.card.item .c-flag {
+  inset: calc(var(--cw) * 0.04) calc(var(--cw) * 0.04) auto auto;
+}
+.c-note {
+  position: absolute;
+  inset: auto 0 0 var(--spine);
+  z-index: 2;
+  padding: 0.28em 0;
+  background: var(--cinnabar);
+  color: #fff4e2;
+  font: 600 max(9px, 0.85em) / 1 var(--body);
+  text-align: center;
+}
+.c-note.dim {
+  background: #6b6455;
+}
+/* 扣着的牌 */
+.card.back {
+  border-color: #5c6d7a;
+  background: repeating-linear-gradient(45deg, #1b2a35 0 0.5em, #223644 0.5em 1em);
+  color: #fff4e2;
+}
+.card.back::before {
+  inset: 0.4em;
+  width: auto;
+  border: 1px solid #5c6d7a99;
+  border-radius: 0.3em;
+  background: none;
+}
+.c-q {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  margin: auto;
+  border-radius: 0.2em;
+  background: var(--cinnabar);
+  font: 400 max(12px, 1.6em) / 1 var(--brush);
+}
+/* 不是武将的牌：阵法、计策、军粮、探马 */
+.card.item {
+  --edge: #7fae95;
+  --kd: #3f7a5c;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.card.item::before {
+  display: none;
+}
+.card.k-stratagem {
+  --edge: #a58fd0;
+  --kd: #6d4a9c;
+}
+.card.k-grain,
+.card.k-scout {
+  --edge: var(--gold);
+  --kd: #9a6f14;
+}
+.c-kind {
+  position: absolute;
+  top: 0.25em;
+  left: 0.25em;
+  display: grid;
+  place-items: center;
+  width: 1.4em;
+  height: 1.4em;
+  border-radius: 50%;
+  background: var(--kd);
+  color: #fff;
+  font: 700 max(10px, 1.05em) / 1 var(--body);
+}
+.c-art {
+  display: grid;
+  place-items: center;
+  padding-top: 0.5em;
+}
+.c-glyph {
+  color: #3a332a;
+  font: 400 3.3em / 1 var(--brush);
+}
+.c-title {
+  padding: 0.3em 0.1em 0.42em;
+  border-top: 1px solid #0002;
+  background: #0000000f;
+  font: 400 1.5em / 1 var(--brush);
+  text-align: center;
+  white-space: nowrap;
+}
+.c-title.n4 {
+  font-size: 1.3em;
+}
+.c-title.n5 {
+  font-size: 1.12em;
+}
+.card .shape-mini {
+  font-size: 1.9em;
+}
+.card.item.on {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0.2em 0.5em #000a;
+}
+.card.k-none {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  background: transparent;
+  box-shadow: none;
+  color: var(--mute);
+  font-size: 13px;
+}
+.card.k-none.on {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.shape-mini {
+  display: grid;
+  grid-template-columns: repeat(3, 0.5em);
+  gap: 0.1em;
+}
+.shape-mini i {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 1px;
+  background: #0000001f;
+}
+.shape-mini i.on {
+  background: #b23a26;
+}
+/* 点中的牌抬起来一点 */
+.card.sel {
+  z-index: 3;
+  transform: translateY(-0.55em);
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0.6em 1em #000c;
+}
+.card.poor {
+  filter: saturate(0.4) brightness(0.72);
+}
+/* 发牌：一批新牌进来，一张接一张落下。翻牌：扣着的牌翻开。 */
+.deal .card {
+  animation: deal 0.32s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.deal > :nth-child(2),
+.deal > :nth-child(2) > .card {
+  animation-delay: 60ms;
+}
+.deal > :nth-child(3),
+.deal > :nth-child(3) > .card {
+  animation-delay: 120ms;
+}
+.deal > :nth-child(4),
+.deal > :nth-child(4) > .card {
+  animation-delay: 180ms;
+}
+.deal > :nth-child(n + 5),
+.deal > :nth-child(n + 5) > .card {
+  animation-delay: 240ms;
+}
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) rotate(-6deg) scale(0.9);
+  }
+}
+.card.flipin,
+.loot.deal .card {
+  animation: flipin 0.38s ease-out backwards;
+}
+.loot.deal > :nth-child(2) {
+  animation-delay: 160ms;
+}
+.loot.deal > :nth-child(3) {
+  animation-delay: 320ms;
+}
+@keyframes flipin {
+  from {
+    transform: rotateY(90deg);
+    filter: brightness(0.4);
+  }
+}
+
+/* ── 九宫格：摆牌的地方 ── */
+.board {
+  display: grid;
+  grid-template-columns: var(--tag) repeat(3, var(--cw));
+  gap: var(--gap);
+  justify-content: center;
+  perspective: 700px;
 }
 .board.mini {
-  --cell: 40px;
-  --nm: 17px;
+  --cw: 44px;
 }
 .board.battle {
-  --cell: 74px;
-  --nm: 20px;
+  --cw: 66px;
 }
 .row-tag {
   display: grid;
@@ -432,54 +732,84 @@ em {
 }
 .cell {
   position: relative;
-  height: var(--cell);
+  width: var(--cw);
+  aspect-ratio: 3 / 4;
   border: 1px dashed var(--line);
-  border-radius: 3px;
+  border-radius: calc(var(--cw) / 10);
   background: #121a2180;
 }
 .board.foe .cell {
   border-color: #4a3230;
   background: #1a151680;
 }
+.cell > .card {
+  position: absolute;
+  inset: -1px;
+  width: auto;
+  aspect-ratio: auto;
+}
+/* 阵法要站人的格子：金框。牌盖住了格子，所以框画在外面一圈 */
 .cell.shape {
-  border-color: var(--gold);
+  outline: 2px dashed var(--gold);
+  outline-offset: 1px;
 }
 .cell.shape.formed {
-  border-style: solid;
-  background: #dfb55e14;
+  outline-style: solid;
 }
 .cell.aim::after {
   content: '先打';
   position: absolute;
-  inset: -3px;
-  z-index: 3;
+  inset: -4px;
+  z-index: 4;
   display: grid;
   place-items: end end;
-  padding: 0 3px 1px 0;
+  padding: 0 3px 2px 0;
   border: 2px solid var(--gold);
-  border-radius: 5px;
+  border-radius: calc(var(--cw) / 10 + 3px);
   color: var(--gold);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
   pointer-events: none;
   text-shadow:
-    0 0 4px #000,
-    0 0 4px #000;
+    0 0 3px #000,
+    0 0 3px #000,
+    0 0 3px #000;
 }
 .slot {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  padding: 0;
   border: 0;
+  border-radius: inherit;
   background: transparent;
 }
 .slot:hover {
   background: #ece4d10d;
 }
+/* 手里拿着一张牌的时候，能放的空位亮起来 */
+.board.placing .slot {
+  background: #dfb55e1a;
+  box-shadow: inset 0 0 0 1px #dfb55e66;
+}
+.board.placing .slot::after {
+  content: '放这里';
+  color: var(--gold);
+  font-size: 11px;
+}
+/* 阵上满了还拖着手牌过来：只能和阵上的牌对调，能换的牌亮金边（主公不能换下去） */
+.board.swap .cell > .card:not(.chief) {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 3px 8px #0009;
+}
 .lanes {
   display: grid;
-  grid-template-columns: var(--tag) repeat(3, minmax(0, 1fr));
+  grid-template-columns: var(--tag) repeat(3, var(--cw));
   gap: var(--gap);
+  justify-content: center;
   color: var(--mute);
   font-size: 11px;
   line-height: 1;
@@ -492,218 +822,183 @@ em {
 .lanes span:first-child {
   border: 0;
 }
-.tok {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto 1fr;
-  gap: 0 3px;
-  width: 100%;
+
+/* 战斗里牌上的东西：牌底是兵力条，数字写在条里；条上面一排小菱形是蓄力；状态在右上角 */
+/* 名字给下面的兵力条和蓄力让出位置。用牌宽来算：em 在这里跟着名字自己的字号走，会算大 */
+.board.battle .c-nm {
+  bottom: calc(var(--cw) * 0.36);
+  font-size: 1.75em;
+}
+.board.battle .c-nm.n2 {
+  font-size: 2.2em;
+}
+.board.battle .c-nm.n4 {
+  font-size: 1.32em;
+}
+.card .hp {
+  position: absolute;
+  inset: auto 0 0 var(--spine);
+  z-index: 2;
+  height: 1.3em;
+  background: #3a332a;
+}
+.card .hp i {
+  display: block;
   height: 100%;
-  padding: 4px 5px 3px 7px;
-  border: 0;
-  border-left: 4px solid var(--fc, var(--mute));
-  border-radius: 2px;
-  background: linear-gradient(180deg, #26333f, #19232c);
-  color: var(--paper);
-  text-align: left;
-  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
-  transition: transform 0.12s;
+  background: #2f8a53;
+  transition: width 0.2s;
 }
-.board.foe .tok {
-  background: linear-gradient(180deg, #33282a, #211b1d);
+.board.foe .card .hp i {
+  background: #c2412b;
 }
-.tok:hover {
-  filter: brightness(1.12);
-}
-.tok:focus-visible {
-  outline: 0;
-  box-shadow: inset 0 0 0 2px var(--gold);
-}
-.tok.sel {
-  box-shadow: inset 0 0 0 2px var(--gold);
-  background: linear-gradient(180deg, #3a4233, #262a1f);
-}
-.tok .nm {
-  overflow: hidden;
-  font: 400 var(--nm, 20px) / 1.12 var(--brush);
-  white-space: nowrap;
-}
-.tok .nm.long {
-  font-size: calc(var(--nm, 20px) * 0.78);
-  line-height: 1.42;
-  letter-spacing: -0.03em;
-}
-.tok .ty {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-right: 5px;
-  border: 1px solid var(--fc, var(--mute));
-  border-radius: 2px;
-  color: var(--fc, var(--mute));
-  font-size: 12px;
-  line-height: 1;
-}
-.tok .st {
-  grid-column: 1 / -1;
-  color: var(--gold);
-  font-size: 9px;
-  line-height: 1.2;
-  letter-spacing: 1px;
-}
-.tok .flag {
+.card .hp b {
   position: absolute;
-  right: 4px;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 2px;
-  background: var(--cinnabar);
-  color: #fff4e2;
-  font: 12px/1 var(--brush);
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: #6fa0e0aa;
 }
-.tok.unknown {
-  border-left-style: dashed;
-  color: var(--mute);
-  background: repeating-linear-gradient(135deg, #1b2229 0 6px, #171d23 6px 12px);
-}
-.tok.unknown .st {
-  color: var(--mute);
-  letter-spacing: 0;
-  font-size: 10px;
-}
-/* 战斗里的令牌：兵力、蓄力、状态 */
-.board.battle .tok .flag {
-  top: 24px;
-  bottom: auto;
-}
-.tok .hpn {
+.card .hpn {
   position: absolute;
-  left: 7px;
-  bottom: 13px;
-  color: var(--soft);
-  font-size: 11px;
-  line-height: 1;
+  right: 0.35em;
+  bottom: 0;
+  z-index: 3;
+  color: #fff;
+  font: 700 max(9px, 1em) / 1.3 var(--body);
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 2px #000;
 }
-.tok .hp {
+.card .pips {
   position: absolute;
-  left: 7px;
-  right: 5px;
-  bottom: 4px;
-  height: 6px;
-  border-radius: 1px;
-  background: #0008;
-  overflow: hidden;
-}
-.tok .hp i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--shu);
-  transition: width 0.2s;
-}
-.board.foe .tok .hp i {
-  background: var(--cinnabar);
-}
-.tok .hp b {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: #ece4d1aa;
-  transition: width 0.2s;
-}
-.tok .pips {
-  position: absolute;
-  right: 8px;
-  bottom: 14px;
+  bottom: 1.55em;
+  left: calc(var(--spine) + 0.4em);
+  z-index: 2;
   display: flex;
-  gap: 3px;
+  gap: 0.32em;
 }
-.tok .pips i {
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--gold);
-  transform: rotate(45deg);
+.card .pips i {
+  width: 0.5em;
+  height: 0.5em;
+  border: 1px solid #5a4f3f;
+  background: #fff8;
+  rotate: 45deg;
 }
-.tok .pips i.on {
-  background: var(--gold);
+.card .pips i.on {
+  border-color: #7a5a1c;
+  background: #e0a92e;
 }
-.tok .tags {
+.card .tags {
   position: absolute;
-  left: 46px;
-  bottom: 11px;
+  top: 0.25em;
+  right: 0.22em;
+  z-index: 2;
   display: flex;
-  gap: 2px;
+  flex-direction: column;
+  gap: 0.15em;
 }
-.tok .tags i {
+.card .tags i {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #000a;
-  font-size: 10px;
+  width: 1.35em;
+  height: 1.35em;
+  border-radius: 0.2em;
+  background: #3a332a;
+  color: #fff;
+  font-size: max(9px, 0.9em);
   line-height: 1;
 }
-.t-burn {
-  color: var(--wu);
+.card .tags .t-burn {
+  background: var(--wu);
 }
-.t-stun,
-.t-confuse {
-  color: var(--gold);
+.card .tags .t-confuse {
+  background: #6d4a9c;
 }
-.t-hidden,
-.t-taunt {
-  color: var(--wei);
+.card .tags .t-taunt {
+  background: var(--gold);
+  color: #1a1408;
 }
-.tok.acting {
-  box-shadow: inset 0 0 0 2px var(--gold);
-  transform: translateY(-4px);
+.card.acting {
+  z-index: 5;
+  transform: translateY(-0.4em) scale(1.05);
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0.6em 1em #000c;
 }
-.board.foe .tok.acting {
-  transform: translateY(4px);
+.board.foe .card.acting {
+  transform: translateY(0.4em) scale(1.05);
 }
-.tok.dead {
-  opacity: 0.25;
-  filter: grayscale(1);
+.card.dead {
+  transform: rotate(-6deg) scale(0.92);
+  box-shadow: none;
+  filter: grayscale(1) brightness(0.5);
 }
-.tok.hurt {
-  animation: shake 0.24s;
+.card.dead::after {
+  content: '败';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  margin: auto;
+  border: 2px solid #fff;
+  border-radius: 0.2em;
+  color: #fff;
+  font: 400 max(13px, 1.9em) / 1 var(--brush);
+  rotate: 12deg;
 }
-.tok.glow {
+.card.hurt {
+  animation: shake 0.26s;
+}
+.card.glow {
   animation: glow 0.9s;
 }
+.card.cast {
+  animation: cast 0.5s;
+}
 @keyframes shake {
+  0% {
+    filter: brightness(1.5) saturate(2);
+  }
   25% {
-    translate: -3px 0;
+    translate: -4px 0;
   }
   75% {
-    translate: 3px 0;
+    translate: 4px 0;
   }
 }
 @keyframes glow {
   30% {
-    filter: brightness(1.7);
+    filter: brightness(1.35);
+    box-shadow: 0 0 0 2px var(--gold);
+  }
+}
+@keyframes cast {
+  40% {
+    scale: 1.16;
+    box-shadow:
+      0 0 0 3px var(--gold),
+      0 0 1.4em #dfb55e;
   }
 }
 .float {
   position: absolute;
   left: 50%;
   top: 14%;
-  z-index: 6;
+  z-index: 8;
   translate: -50% 0;
-  font-weight: 700;
-  font-size: 17px;
+  color: #fff;
+  font-weight: 800;
+  font-size: 18px;
   line-height: 1;
   white-space: nowrap;
   pointer-events: none;
   text-shadow:
     0 1px 0 #000,
-    0 0 6px #000,
-    0 0 6px #000;
+    0 0 5px #000,
+    0 0 5px #000,
+    0 0 5px #000;
   animation: rise 0.95s ease-out forwards;
 }
 .float + .float {
@@ -713,7 +1008,7 @@ em {
   color: #9cc4ff;
 }
 .float.k-burn {
-  color: var(--wu);
+  color: #ffb08a;
 }
 .float.k-heal {
   color: #8fe0a8;
@@ -722,6 +1017,12 @@ em {
 .float.k-note {
   color: var(--gold);
   font-size: 13px;
+}
+.float.k-skill {
+  top: -12%;
+  color: var(--gold);
+  font: 400 19px/1 var(--brush);
+  animation-duration: 1.2s;
 }
 @keyframes rise {
   0% {
@@ -843,45 +1144,6 @@ em {
 .tag.dim {
   color: var(--mute);
 }
-.bench {
-  --cell: 44px;
-  --nm: 15px;
-  display: grid;
-  grid-template-columns: var(--tag) minmax(0, 1fr);
-  gap: var(--gap);
-  margin-top: 2px;
-}
-.bench-cells {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--gap);
-}
-.bench .cell {
-  border-style: dotted;
-}
-.bench .tok {
-  grid-template-columns: minmax(0, 1fr);
-  padding: 3px 2px 2px 4px;
-  border-left-width: 3px;
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-}
-.bench .tok .ty {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  font-size: 10px;
-  grid-row: 2;
-}
-.bench .tok .st {
-  position: absolute;
-  left: 22px;
-  bottom: 6px;
-  font-size: 8px;
-  letter-spacing: 0;
-}
-.bench .tok .nm.long {
-  font-size: 12px;
-}
 .office {
   display: grid;
   gap: 8px;
@@ -917,84 +1179,29 @@ em {
   gap: 8px;
 }
 .shop {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--gap);
+  --cw: min(86px, calc((100vw - 24px - 24px) / 4));
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
 }
-.card {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 2px;
-  align-content: start;
-  min-height: 78px;
-  padding: 7px 5px 6px 7px;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--fc);
-  border-radius: 3px;
-  background: var(--slate-2);
-  text-align: left;
-}
-.card .nm {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  font: 400 22px/1.1 var(--brush);
-  white-space: nowrap;
-}
-.card .nm.long {
-  font-size: 17px;
-  line-height: 1.42;
-  letter-spacing: -0.03em;
-}
-.card .ty {
+.shop .gone {
   display: grid;
   place-items: center;
-  width: 19px;
-  height: 19px;
-  border: 1px solid var(--fc);
-  border-radius: 2px;
-  color: var(--fc);
-  font-size: 12px;
-  line-height: 1;
-  grid-column: 2;
-  grid-row: 2;
-}
-.card .cost {
-  grid-column: 1;
-  grid-row: 2;
-  align-self: center;
-  color: var(--gold);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.card .up {
-  grid-column: 1 / -1;
-  color: var(--gold);
-  font-size: 11px;
-  line-height: 1.2;
-}
-.card .up.dim {
-  color: var(--mute);
-}
-.card.sel {
-  border-color: var(--gold);
-  border-left-color: var(--fc);
-  background: #2c3526;
-}
-.card.poor {
-  opacity: 0.6;
-}
-.card.poor .cost {
-  color: var(--foe);
-}
-.card.sold {
-  display: grid;
-  place-items: center;
-  border-style: dashed;
-  border-left-width: 1px;
-  background: transparent;
+  width: var(--cw);
+  aspect-ratio: 3 / 4;
+  border: 1px dashed var(--line);
+  border-radius: calc(var(--cw) / 10);
   color: var(--mute);
   font-size: 12px;
+}
+.cards-row {
+  /* 窄屏上五张（四个阵加一张「不用」）也排成一行 */
+  --cw: min(62px, calc((100vw - 58px) / 5));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
 }
 .shop-foot {
   display: flex;
@@ -1002,11 +1209,6 @@ em {
   justify-content: space-between;
   gap: 10px;
   font-size: 12px;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .chip {
   display: inline-flex;
@@ -1034,19 +1236,6 @@ em {
   margin-right: 8px;
   color: var(--gold);
   font-weight: 600;
-}
-.shape-mini {
-  display: grid;
-  grid-template-columns: repeat(3, 5px);
-  gap: 1px;
-}
-.shape-mini i {
-  width: 5px;
-  height: 5px;
-  background: #ffffff1c;
-}
-.shape-mini i.on {
-  background: var(--gold);
 }
 .bonds {
   display: grid;
@@ -1148,6 +1337,91 @@ em {
 }
 .fight {
   width: 100%;
+}
+/* 手牌和「开战」并排，贴在屏幕底部。牌多了就叠着放。 */
+.tray {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.hand {
+  --cw: 52px;
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-end;
+  min-width: 0;
+  min-height: calc(var(--cw) * 4 / 3 + 14px);
+  padding: 9px 5px 4px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: #0b101480;
+}
+.hand::before {
+  content: '手牌';
+  position: absolute;
+  top: -8px;
+  left: 8px;
+  padding: 0 5px;
+  background: #10171d;
+  color: var(--mute);
+  font-size: 11px;
+  line-height: 1.4;
+}
+/* 手牌能拖：手指按在牌上的时候不要滚动页面 */
+.hand .card {
+  touch-action: none;
+}
+.hand .card + .card {
+  margin-left: min(5px, calc((100% - var(--n) * var(--cw)) / (var(--n) - 1)));
+}
+.hand-empty {
+  align-self: center;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font-size: 12px;
+}
+.tray .fight {
+  flex: 0 0 64px;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font: 400 26px/1.15 var(--brush);
+  letter-spacing: 0.1em;
+  writing-mode: vertical-rl;
+}
+.tray.solo .fight {
+  flex: 1 1 auto;
+  min-height: 52px;
+  writing-mode: horizontal-tb;
+}
+/* 手里没牌的时候这一条压扁，把地方让给牌桌 */
+.tray.bare .hand {
+  min-height: 50px;
+  padding: 4px 5px;
+}
+.tray.bare .fight {
+  flex-basis: 116px;
+  min-height: 50px;
+  writing-mode: horizontal-tb;
+}
+/* 拖着走的那张牌 */
+.card.drag {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  rotate: 4deg;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 14px 24px #000d;
+  transition: none;
+}
+.card.lifted {
+  opacity: 0.25;
 }
 .pick {
   display: grid;
@@ -1350,6 +1624,25 @@ em {
   font-weight: 600;
 }
 
+.info-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.info-card {
+  --cw: 104px;
+}
+.info-side {
+  display: grid;
+  gap: 10px;
+}
+.info-side .stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+}
+
 /* ── 战斗 ── */
 .arena {
   display: grid;
@@ -1544,61 +1837,17 @@ em {
 
 /* ── 战利品、结局 ── */
 .loot {
-  display: grid;
-  gap: 10px;
-}
-.loot-card {
-  display: grid;
-  gap: 3px;
-  padding: 12px 14px 12px 16px;
-  border: 1px solid var(--line);
-  border-left: 6px solid var(--fc, var(--gold));
-  border-radius: 4px;
-  background: var(--slate);
-  text-align: left;
-}
-.loot-card:hover {
-  border-color: var(--gold);
-  border-left-color: var(--fc, var(--gold));
-}
-.loot-card .kind {
-  color: var(--gold);
-  font-size: 12px;
-  letter-spacing: 0.12em;
-}
-.loot-card .nm {
+  --cw: min(112px, calc((100vw - 24px - 20px) / 3));
   display: flex;
-  align-items: center;
+  justify-content: center;
   gap: 10px;
-  font: 400 30px/1.15 var(--brush);
-  color: var(--fc, var(--paper));
+  margin: 14px 0 6px;
+  perspective: 800px;
 }
-.loot-card .nm.num {
-  font: 700 28px/1.15 var(--body);
-  color: var(--gold);
-}
-.loot-card .meta {
+.loot-hint {
   color: var(--mute);
   font-size: 13px;
-}
-.loot-card .meta em {
-  color: var(--gold);
-}
-.loot-card .txt {
-  color: var(--soft);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.loot-card .txt b {
-  margin-right: 8px;
-  color: var(--paper);
-}
-.loot-card .shape-mini {
-  grid-template-columns: repeat(3, 7px);
-}
-.loot-card .shape-mini i {
-  width: 7px;
-  height: 7px;
+  text-align: center;
 }
 .hero.end {
   text-align: center;
@@ -1614,13 +1863,12 @@ em {
   color: var(--cinnabar);
 }
 .final {
-  --cell: 56px;
-  --nm: 19px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--gap);
+  --cw: 54px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
   margin: 18px 0;
-  text-align: left;
 }
 
 /* ── 宽屏 ── */
@@ -1639,44 +1887,45 @@ em {
     border-radius: 8px 8px 0 0;
   }
 }
-/* 矮屏幕（小手机、嵌在别的页面里）：格子矮一点，尽量一屏放下 */
-@media (max-height: 740px) {
-  .board {
-    --cell: 50px;
-    --nm: 20px;
-  }
-  .board.compact {
-    --cell: 40px;
-    --nm: 17px;
-  }
-  .board.mini {
-    --cell: 38px;
+/* 高一点的屏幕：牌大一点 */
+@media (min-height: 900px) {
+  :root {
+    --cw: 66px;
   }
   .board.battle {
-    --cell: 64px;
-    --nm: 19px;
+    --cw: 74px;
   }
-  .bench {
-    --cell: 40px;
+}
+/* 矮屏幕（小手机、嵌在别的页面里）：牌小一点，尽量一屏放下 */
+@media (max-height: 740px) {
+  :root {
+    --cw: 50px;
+  }
+  .board.battle {
+    --cw: 54px;
+  }
+  .board.mini {
+    --cw: 40px;
+  }
+  .hand {
+    --cw: 44px;
   }
   .btn.big {
     min-height: 46px;
   }
   .river {
-    min-height: 42px;
+    min-height: 40px;
   }
 }
 @media (max-width: 375px) {
   .res-item:first-child em {
     display: none;
   }
-  .card .nm {
-    font-size: 19px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.001s !important;
+    animation-delay: 0s !important;
     transition: none !important;
   }
   .pulse {

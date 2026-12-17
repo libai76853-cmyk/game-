@@ -1,4 +1,4 @@
-// 界面里不碰 DOM 的那两块：军师说什么（guide.js）、战后点评（review.js）。
+// 界面里不碰 DOM 的那几块：军师说什么（guide.js）、战后点评（review.js）、一张牌长什么样（view.js）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as R from '../src/run.js'
@@ -6,6 +6,9 @@ import * as G from '../src/ui/guide.js'
 import { tally, debrief } from '../src/ui/review.js'
 import { fight } from '../src/engine/battle.js'
 import { generals } from '../src/data/generals.js'
+import { formations } from '../src/data/formations.js'
+import { stratagems } from '../src/data/stratagems.js'
+import { card, itemCard, itemName, board } from '../src/ui/view.js'
 
 const prep = (battle = 0, lord = 'liubei') => {
   const s = R.newRun(lord, 3)
@@ -31,7 +34,7 @@ test('第一次玩：第一仗只教「开战」，招人、阵法、计策、�
   G.did(g, 'fight')
   assert.equal(G.lesson(s, g, 'prep'), null)
 })
-test('第二仗教招人；营帐里先有人的话，先教让他上阵', () => {
+test('第二仗教招人；手牌里先有人的话，先教让他上阵', () => {
   const g = { ...G.fresh(), level: 1, seen: { intel: 1, prep: 1, loot: 1 } }
   const s = prep(1)
   assert.equal(G.open.shop(g, s), true)
@@ -54,7 +57,7 @@ test('一次整军里要点「知道了」的话不连着说个没完', () => {
   // 已经听了两句：剩下的留到下一仗
   s.grain = 0
   assert.equal(G.lesson(s, g, 'prep', true), null)
-  // 场上满了、营帐里有人，这一句等不得
+  // 阵上满了、手牌里有人，这一句等不得
   s.roster.push({ id: s.nextId++, key: 'zhangfei', star: 1, cell: null })
   R.muster(s)
   s.roster.push({ id: s.nextId++, key: 'huangzhong', star: 1, cell: null })
@@ -160,4 +163,59 @@ test('战后点评：赢了说头功，输了说谁先倒下、被什么兵种�
   // 人上满了的话，换一句：主公倒了
   assert.match(debrief(lost, { fielded: 4, command: 4, grain: 0 }).join('\n'), /主公倒下以后/)
   assert.ok(debrief(lost, { fielded: 3, command: 4, grain: 9 }).length <= 2, '最多两句')
+})
+
+// ── 牌 ───────────────────────────────────────────────────────────
+test('没看清的敌人是一张扣着的牌：牌面上不露名字、兵种、阵营', () => {
+  const html = card({ key: 'lvbu', star: 2, cell: 1, known: false }, { act: 'foe', arg: 1 })
+  assert.match(html, /class="card back"/)
+  assert.match(html, /data-act="foe" data-arg="1"/, '扣着的牌也点得动')
+  const g = generals.lvbu
+  for (const leak of [g.name, 'f-' + g.faction, 'em-' + g.type, '★'])
+    assert.equal(html.includes(leak), false, leak)
+})
+test('武将牌：牌脊是阵营和兵种，牌框是品级；军粮只在招人的时候写，「帅」只给主将', () => {
+  const g = generals.zhangfei
+  const plain = card({ key: 'zhangfei', star: 2 })
+  assert.match(plain, new RegExp(`class="card f-${g.faction} g-${g.cost}"`))
+  assert.match(plain, new RegExp(`<use href="#em-${g.type}"`))
+  assert.equal(plain.split('<i>★</i>').length - 1, 2, '几星就叠几颗星')
+  assert.equal(plain.includes('c-cost'), false)
+  assert.equal(plain.includes('c-flag'), false)
+  assert.match(card({ key: 'zhangfei' }, { cost: true }), new RegExp(`class="c-cost">${g.cost}<`))
+  const lord = card({ key: 'liubei', star: 1 }, { chief: true })
+  assert.match(lord, /g-lord chief/)
+  assert.match(lord, /class="c-flag">帅</)
+})
+test('牌上的名字一个字一格往下叠，四个字以内都排得下', () => {
+  for (const [key, g] of Object.entries(generals)) {
+    const html = card({ key, star: 1 })
+    assert.ok(g.name.length >= 2 && g.name.length <= 4, `${g.name}：牌面只排得下两到四个字`)
+    assert.match(html, new RegExp(`class="c-nm n${g.name.length}">`))
+    assert.ok(html.includes([...g.name].map((c) => `<i>${c}</i>`).join('')), g.name)
+  }
+})
+test('战利品的四种东西都是牌：武将、阵法、计策、军粮和探马', () => {
+  assert.equal(
+    itemCard({ type: 'general', key: 'xuchu' }, { act: 'loot', arg: 0 }),
+    card({ key: 'xuchu', star: 1 }, { act: 'loot', arg: 0 }),
+    '武将就是一张武将牌',
+  )
+  const f = Object.keys(formations)[0]
+  const fc = itemCard({ type: 'formation', key: f })
+  assert.match(fc, /class="card item k-formation"/)
+  assert.equal(fc.split('class="on"').length - 1, formations[f].cells.length, '牌面画出阵形')
+  assert.ok(fc.includes(itemName({ type: 'formation', key: f })))
+  const s = Object.keys(stratagems)[0]
+  const sc = itemCard({ type: 'stratagem', key: s }, { on: true })
+  assert.match(sc, /k-stratagem on/)
+  assert.match(sc, /class="c-flag">用</, '正在用的那张盖一个「用」字')
+  assert.match(itemCard({ type: 'grain', n: 5 }), /军粮 \+5/)
+  assert.match(itemCard({ type: 'scout', n: 1 }), /探马 \+1/)
+})
+test('九宫格：敌人的后排画在最上面，我的后排画在最下面，两边前排相对', () => {
+  const order = (side) =>
+    [...board(side, [], { card: () => '' }).matchAll(/data-cell="(\d)"/g)].map((m) => +m[1])
+  assert.deepEqual(order('foe'), [6, 7, 8, 3, 4, 5, 0, 1, 2])
+  assert.deepEqual(order('mine'), [0, 1, 2, 3, 4, 5, 6, 7, 8])
 })

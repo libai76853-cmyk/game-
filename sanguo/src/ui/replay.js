@@ -1,6 +1,7 @@
 // 战斗回放：把引擎给的记录一条一条放出来。不算任何规则，只照着记录改画面。
+// 两边的阵上都是牌：出手的牌冲过去，挨打的牌晃一下，放绝技的牌亮起来，倒下的牌盖上「败」字。
 import { generals } from '../data/generals.js'
-import { tok, board } from './view.js'
+import { card, board } from './view.js'
 
 const PACE = {
   round: 520,
@@ -18,6 +19,10 @@ const PACE = {
 }
 const STATUS = { stun: '晕', burn: '火', taunt: '嘲', confuse: '乱', hidden: '隐' }
 const STAT = { wu: '武力', zhi: '智力', spd: '速度', dealt: '伤害', taken: '受伤' }
+// 这几种伤害是一张牌亲手打出去的：出手的牌要朝挨打的牌冲一下
+const LUNGE = new Set(['attack', 'skill', 'counter', 'bonus'])
+const calm =
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const gauge = (u) =>
   `<span class="hpn">${u.hp}</span><span class="hp"><i style="width:100%"></i><b style="width:0"></b></span><span class="pips">${'<i></i>'.repeat(u.need)}</span><span class="tags"></span>`
@@ -37,7 +42,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
     box.innerHTML = board(
       side ? 'foe' : 'mine',
       result.start.filter((u) => u.side === side),
-      { cls: 'battle', tok: (u) => tok(u, { chief: u.chief, extra: gauge(u), k: 'b' + u.id }) },
+      { cls: 'battle', card: (u) => card(u, { chief: u.chief, extra: gauge(u), k: 'b' + u.id }) },
     )
     for (const u of result.start.filter((x) => x.side === side)) {
       const node = box.querySelector(`[data-k="b${u.id}"]`)
@@ -99,6 +104,24 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
     void u.node.offsetWidth
     u.node.classList.add(cls)
   }
+  // 出手的牌朝挨打的牌冲一下再回来。一次行动只冲一回（打一片的时候不来回抖）。
+  let lunged = null
+  function lunge(a, t) {
+    if (skipping || calm || !a || a === t || lunged === a || !a.node.animate) return
+    lunged = a
+    const p = a.node.getBoundingClientRect()
+    const q = t.node.getBoundingClientRect()
+    const dx = (q.left + q.width / 2 - p.left - p.width / 2) * 0.42
+    const dy = (q.top + q.height / 2 - p.top - p.height / 2) * 0.42
+    a.node.animate(
+      [
+        { transform: 'translate(0, 0)', zIndex: 6 },
+        { transform: `translate(${dx}px, ${dy}px) scale(1.08)`, zIndex: 6, offset: 0.45 },
+        { transform: 'translate(0, 0)', zIndex: 6 },
+      ],
+      { duration: 300 / Math.min(speed, 2), easing: 'ease-out' },
+    )
+  }
 
   async function step(e) {
     const u = units.get(e.id ?? e.dst)
@@ -125,9 +148,13 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
       case 'act': {
         for (const o of units.values()) o.node.classList.remove('acting')
         u.node.classList.add('acting')
+        lunged = null
         const why = e.why ? `<i>（${e.why}）</i>` : ''
-        if (e.kind === 'skill') say(`${who(e.id)} 放<em>【${e.name}】</em>${why}`)
-        else if (e.kind === 'attack') say(`${who(e.id)} 普攻${why}`)
+        if (e.kind === 'skill') {
+          say(`${who(e.id)} 放<em>【${e.name}】</em>${why}`)
+          flash(u, 'cast')
+          float(u, e.name, 'k-skill')
+        } else if (e.kind === 'attack') say(`${who(e.id)} 普攻${why}`)
         else if (e.kind === 'stunned') say(`${who(e.id)} 被打晕，跳过这次行动`)
         else if (e.kind === 'idle') say(`${who(e.id)} 按兵不动${e.name ? `（${e.name}）` : ''}`)
         else say(`${who(e.id)} 倒戈一击`)
@@ -137,6 +164,7 @@ export function createReplay(el, result, { speed = 1, onEnd, onStep } = {}) {
         u.hp = e.hp
         u.shield = e.shield
         bars(u)
+        if (e.src != null && LUNGE.has(e.tag)) lunge(units.get(e.src), u)
         flash(u, 'hurt')
         float(
           u,

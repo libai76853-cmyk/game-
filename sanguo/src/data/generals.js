@@ -405,7 +405,7 @@ export const generals = {
     },
     lordSkill: {
       name: '制衡',
-      text: '每次整军免费刷新一次招贤馆；遣散武将全额返还',
+      text: '每次整军免费换一批能招的牌；遣散武将全额返还',
       freeRefresh: true,
       fullRefund: true,
     },
