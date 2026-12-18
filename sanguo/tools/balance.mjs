@@ -4,7 +4,6 @@
 //   node tools/balance.mjs first    先手优势、兵种克制的胜率
 //   node tools/balance.mjs runs     五种电脑玩家各打整场战役：通关率、每战回合数、死在哪
 //   node tools/balance.mjs          三样都跑
-//   node tools/balance.mjs world    「逐鹿」沙盘：两种电脑玩家各打到洛阳，要几旬、打几仗、花多少粮
 //
 // 加 --n=200 改每组的局数。runs 可加 --campaign=guandu 或 --campaign=chibi，
 // 也可加 --ask=gates（「问军师」那位玩家只在关隘前问）、--adopt=flips（他只听「由败转胜」的建议）。
@@ -16,8 +15,6 @@ import { formations } from '../src/data/formations.js'
 import { campaigns, foes as encounters } from '../src/expeditions.js'
 import { economy } from '../src/data/campaign.js'
 import { advise, applyMoves } from '../src/engine/adviser.js'
-import * as W from '../src/world.js'
-import { tiles as land, buildings as works } from '../src/data/world.js'
 
 const args = process.argv.slice(2)
 const campaign = args.find((a) => a.startsWith('--campaign='))?.slice(11) || 'dong'
@@ -419,97 +416,6 @@ function runs(n = 60) {
   })
 }
 
-// ── 「逐鹿」沙盘 ─────────────────────────────────────────────────
-// 跟军师：每一步都照 advice 做。
-// 莽夫：会用这几样东西，但不看军师的估计。每支队伍每旬去打能打的地里等级最低的那一块，
-//       打不过也去；兵不到六成先征兵（粮够的话）；招募挑品级最高的那张，
-//       营里有品级和星级更高的人就换上去；粮够就招，木够就升建筑。
-const CAP = 200
-const rank = (state, k) =>
-  (1 + 0.2 * ((generals[k].cost || 3) - 2)) * 1.5 ** (state.gens[k].star - 1)
-function brute(state) {
-  if (state.offer)
-    return W.pick(
-      state,
-      state.offer.reduce((a, k) => (generals[k].cost > generals[a].cost ? k : a)),
-    )
-  const idle = W.reserve(state).sort((a, b) => rank(state, b) - rank(state, a))
-  for (let t = 0; t < W.teamsOpen(state) && idle.length; t++) {
-    if (state.marched[t]) continue
-    const slot = state.teams[t].indexOf(null)
-    if (slot >= 0) return W.assign(state, t, slot, idle[0])
-    const weak = state.teams[t].reduce((a, k) => (rank(state, k) < rank(state, a) ? k : a))
-    if (weak !== state.lord && rank(state, idle[0]) > rank(state, weak))
-      return W.assign(state, t, state.teams[t].indexOf(weak), idle[0])
-  }
-  for (let t = 0; t < W.teamsOpen(state); t++) {
-    if (!W.canMarch(state, t)) continue
-    const s = W.strength(state, t)
-    if (s.hp < s.max * 0.6) {
-      if (state.grain >= W.levyCost(state, t)) return W.levy(state, t)
-      continue
-    }
-    const open = land
-      .map((x, i) => i)
-      .filter((i) => !W.whyNot(state, t, i))
-      .sort((a, b) => (land[a].level || 9) - (land[b].level || 9) || a - b)
-    if (open.length) return W.march(state, t, open[0])
-  }
-  const next = Object.keys(works).find((k) => W.canBuild(state, k))
-  if (next) return W.build(state, next)
-  if (W.canRecruit(state)) return W.recruit(state)
-  return W.endTurn(state)
-}
-const troops = (s) => Object.values(s.gens).reduce((n, g) => n + g.hp, 0)
-function world(n = 20) {
-  const mid = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
-  const avg = (list) => (list.reduce((s, x) => s + x, 0) / list.length).toFixed(1)
-  console.log(`\n── 逐鹿：打到洛阳要几旬（每位主公 ${n} 个种子，最多 ${CAP} 旬）──`)
-  for (const [name, step] of [
-    ['跟军师', (s) => W.follow(s)],
-    ['莽夫', brute],
-  ]) {
-    for (const lord of lords) {
-      const turns = []
-      const tally = { march: [], lost: [], levy: [], recruit: [], seals: {}, sishui: [], out: [] }
-      let cleared = 0
-      for (let seed = 1; seed <= n; seed++) {
-        const s = W.newWorld(lord, seed)
-        const c = { march: 0, lost: 0, levy: 0, sishui: 0 }
-        for (let guard = 0; !s.over && s.turn <= CAP && guard < 20000; guard++) {
-          const before = { grain: s.grain, hp: troops(s) }
-          const r = step(s)
-          if (r?.battles) (c.march++, (c.lost += +!r.won))
-          // 粮少了、兵多了、别的没变，就是征兵
-          else if (r === true && s.grain < before.grain && troops(s) > before.hp && !s.offer)
-            c.levy += before.grain - s.grain
-          if (!c.sishui && W.holds(s, 'sishui')) c.sishui = s.turn
-        }
-        if (!s.over) continue
-        cleared++
-        turns.push(s.turn)
-        tally.march.push(c.march)
-        tally.lost.push(c.lost)
-        tally.levy.push(c.levy)
-        tally.recruit.push(s.recruits)
-        tally.sishui.push(c.sishui)
-        tally.out.push(s.out.length)
-        tally.seals[s.seal] = (tally.seals[s.seal] || 0) + 1
-      }
-      const seals = Object.entries(tally.seals)
-        .map(([k, v]) => `${k} ${v}`)
-        .join(' ')
-      console.log(
-        `${name.padEnd(4, '　')} ${generals[lord].name}  打到洛阳 ${cleared}/${n}` +
-          (cleared
-            ? `  旬数 ${Math.min(...turns)}/${mid(turns)}/${Math.max(...turns)}（最快/中位/最慢）  出征 ${avg(tally.march)}（败 ${avg(tally.lost)}）  征兵 ${avg(tally.levy)} 粮  招募 ${avg(tally.recruit)} 次  破汜水关在第 ${mid(tally.sishui)} 旬  灭对手 ${avg(tally.out)} 家  印：${seals}`
-            : ''),
-      )
-    }
-  }
-}
-
-if (mode === 'world') world(N || 20)
 if (mode === 'cards' || mode === 'all') cards(N || 6000)
 if (mode === 'first' || mode === 'all') first(N || 3000)
 if (mode === 'runs' || mode === 'all') runs(N || 60)

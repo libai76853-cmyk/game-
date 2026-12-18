@@ -44,7 +44,6 @@ export function hall(ui, run, r) {
     story = campaigns[ui.story]
   const num = Object.keys(r.album).length
   const tabs = [
-    ['world', '逐鹿'],
     ['story', '征战'],
     ['drill', '演武'],
     ['album', '将册'],
@@ -86,8 +85,6 @@ export function hall(ui, run, r) {
     .join('')
   let content
   if (mode === 'album') content = album(ui, r)
-  else if (mode === 'world')
-    content = ui.lobby?.() || '' // 沙盘那一页由 ui/world.js 画，main.js 递进来
   else if (mode === 'drill')
     content = `<h2 class="ribbon">三军演武</h2><p class="synopsis">固定五人，换位破阵。不采纳建议获胜另得亲征印。</p><div class="lords">${choices}</div><p class="hint">演武独立进行，保留征战存档。</p>`
   else

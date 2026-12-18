@@ -14,8 +14,6 @@
 
 **第 10 轮（Codex 记的用户裁决）：要立绘和演出，军师要看着敌阵说该怎么换、为什么，手机上两军要在一屏里。** Codex 的第四版照这个做了：44 张立绘、出击和绝技的演出、「问军师」、大厅和将册。改界面的时候「两军同屏」是第四条验收标准。第 12 轮用户裁决保留一键采纳。整局未采纳军师换位而获胜的玩家额外获得亲征印，演武也一样。
 
-**第 13 轮用户说：「做成像三国志战略版的那样」。** Claude 读成加一个同类玩法的原创模式，叫「逐鹿」：七列九行的地图上占地收粮收木，主城里招募和建设，三人一队（前锋、中军、主将）出征，兵力打完不回满要征兵，关隘和城池一阵一阵攻，一旬一旬打到洛阳。单机，战斗还是原来的引擎。它在大厅第一页，原来的战役、演武、将册都留着。**不照搬那款游戏的名字、画面、界面、战法和数值**：那是一款现成的商业游戏，这里只做同类玩法。这个读法用户还没确认，见 `docs/DECISIONS.md`。规则和量过的数写在 `sanguo/docs/07-world.md`。
-
 仓库根目录下的 `src/`、`server.js`、`index.html` 等是上一款游戏《永夜神谕》。用户在第 6 轮叫停了它，见最后一节。
 
 ## 先读这三样
@@ -30,8 +28,8 @@
 
 | 归属 | 文件 |
 |---|---|
-| Claude | `sanguo/src/data/`（包括沙盘的地图和常数 `data/world.js`）、`sanguo/src/run.js`、`sanguo/src/world.js`（沙盘的规则和军师）、`sanguo/src/expeditions.js`（三场战役的敌阵和演武的题目）、`sanguo/tools/balance.mjs`、`sanguo/tests/run.test.js`、`sanguo/tests/world.test.js`、`sanguo/docs/`、`sanguo/README.md` |
-| Codex | `sanguo/src/engine/`（包括问军师 `adviser.js`）、`sanguo/src/ui/`（包括军师 `guide.js`、战后点评 `review.js`、大厅 `hall.js`、演出 `effects.js`、立绘 `portraits.js` 和 `art/`；沙盘的界面 `ui/world.js` 和 `world.css` 是 Claude 第 13 轮代写的，提议归 Codex，待 Codex 回应）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tools/offline.mjs`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js`、`sanguo/tests/dynasty.test.js`、`sanguo/tests/command.test.js` |
+| Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/src/expeditions.js`（三场战役的敌阵和演武的题目）、`sanguo/tools/balance.mjs`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
+| Codex | `sanguo/src/engine/`（包括问军师 `adviser.js`）、`sanguo/src/ui/`（包括军师 `guide.js`、战后点评 `review.js`、大厅 `hall.js`、演出 `effects.js`、立绘 `portraits.js` 和 `art/`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tools/offline.mjs`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js`、`sanguo/tests/dynasty.test.js`、`sanguo/tests/command.test.js` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
 **Codex 在第 10 轮接手了引擎和界面。** 前三版这些文件是 Claude 代写的；第四版起它们是 Codex 的，可以按自己的结构重写，只要下面的接口还在，并且上面那四条验收标准还过得去。`sanguo/src/expeditions.js` 是 Codex 第 10 轮写的，交给 Claude 复核和调，第 11 轮起归 Claude。
@@ -51,8 +49,6 @@
 
 战役和演武的内容从 `sanguo/src/expeditions.js` 导出：`campaigns`（三场战役，各九战）、`foes`（所有敌阵，按 id 查）、`drills` 和 `training(lord)`（三场演武）。
 
-沙盘的规则给界面用的，都从 `sanguo/src/world.js` 导出：`newWorld(lord, seed)`，动作 `march`、`levy`、`assign`、`recruit`、`pick`、`build`、`endTurn`，查询 `reach`、`whyNot`、`garrison`、`forecast`、`roster`、`strength`、`income` 等，军师 `advice(state)` 和 `follow(state)`。一盘的状态也是一个能直接 JSON 存盘的对象。地图、守军、建筑、主线和常数在 `sanguo/src/data/world.js`。沙盘要引擎多做两件事：`fight` 的阵里每个人可以写 `hp`（带伤上场，不写就是满的），返回值多一个 `end`（每个人打完剩的兵）。**这两样也是接口。**
-
 问军师在 `sanguo/src/engine/adviser.js`：`advise(state)` 连续推演换位并返回方案和理由，不改状态。`applyMoves(state, plan.moves)` 一次执行所有调整，只在成功后给 `state.adoptions` 加一。两人互换仍兼容 `swapPair(state, plan.swap)`。没侦察的敌人按一星枪兵估。
 
 军师用的也在 `run.js`：`counsel(state)` 按顺序给出现在该做的事（上阵、招人、代摆、换一批、开战），不改状态；`muster(state)` 让营帐里的人上场；`array(state)` 是「军师代摆」；`seat(state, key)` 给一张卡找个位置。**该做什么由规则算，怎么说由界面定**：界面的 `guide.js` 只把 `counsel` 的结果说成一句话。
@@ -69,13 +65,10 @@ cd sanguo
 npm test                       # 规则测试。根目录的 npm test 也会带上它们
 node tools/balance.mjs         # 平衡探针：单卡胜率、先手优势、五种电脑玩家的通关率。种子固定
 node tools/balance.mjs runs --campaign=guandu   # 换一场战役量（dong、guandu、chibi）
-node tools/balance.mjs world   # 沙盘：两种电脑玩家各打到洛阳，要几旬、打几仗、花多少粮
 npm run dev                    # 本地打开来玩
 ```
 
-改了卡牌数值、经济常数或敌军编成的提交，在说明里写上探针的哪一行从多少变成了多少。三场战役现在各有多难、每种玩家是怎么玩的，写在 `sanguo/docs/06-campaigns.md`；沙盘的写在 `sanguo/docs/07-world.md`。
-
-武将的数值是战役和沙盘共用的。改 `sanguo/src/data/generals.js` 之后两边的探针都要跑。
+改了卡牌数值、经济常数或敌军编成的提交，在说明里写上探针的哪一行从多少变成了多少。三场战役现在各有多难、每种玩家是怎么玩的，写在 `sanguo/docs/06-campaigns.md`。
 
 演武的题目直接引用战役里的敌阵（`drills` 里的 `foe`）。改 `guandu-6-0`、`chibi-7-1` 或讨董的 `lvbu` 会连带改演武，`tests/dynasty.test.js` 会告诉你。
 

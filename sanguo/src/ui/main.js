@@ -6,7 +6,6 @@
 // 第一次玩的人由军师一步一步带（见 guide.js），没教到的东西先不显示。
 import './style.css'
 import './dynasty.css'
-import './world.css'
 import { hall, remember, award, seal } from './hall.js'
 import { advise, applyMoves } from '../engine/adviser.js'
 import { foes as encounters, drills, campaigns } from '../expeditions.js'
@@ -22,7 +21,6 @@ import { portrait } from './portraits.js'
 import { createReplay } from './replay.js'
 import * as G from './guide.js'
 import { debrief } from './review.js'
-import * as Z from './world.js' // 「逐鹿」沙盘：自己管自己的状态和画面，这里只接进来
 
 const app = document.getElementById('app')
 // 有的环境不给 localStorage（比如被沙箱关掉了），那就只在这一次打开期间记着。
@@ -53,7 +51,7 @@ let guide = G.fresh()
 let record = { runs: 0, wins: {} }
 const ui = {
   title: true,
-  mode: 'world',
+  mode: 'story',
   story: 'dong',
   group: '',
   honors: false,
@@ -72,7 +70,6 @@ const ui = {
 const dealt = {} // 每一处的牌是哪一批：换了一批才放发牌的动作
 
 function save() {
-  Z.save()
   if (run?.drill) return
   if (remember(record, run)) store.set('jzlz.record', record)
   store.set('jzlz.run', ['won', 'lost'].includes(run?.phase) ? null : run)
@@ -410,8 +407,6 @@ const actions = {
   },
 }
 
-Object.assign(actions, Z.actions)
-
 app.addEventListener('click', (e) => {
   if (swallow) return (swallow = false)
   const el = e.target.closest('[data-act]')
@@ -504,7 +499,6 @@ addEventListener('pointerup', (e) => {
 
 // ── 顶栏 ─────────────────────────────────────────────────────────
 function bar() {
-  if (Z.active()) return Z.bar()
   if (ui.title || !run) return ''
   return `<header class="bar">
     <button class="seal" data-act="home" data-k="home" aria-label="九州列阵，回到首页"><span>列</span><span>九</span><span>阵</span><span>州</span></button>
@@ -642,7 +636,7 @@ const msgHtml = () => (ui.msg ? `<p class="msg" role="status">${esc(ui.msg)}</p>
 
 // ── 首页 ─────────────────────────────────────────────────────────
 function title() {
-  return hall({ ...ui, lobby: Z.lobby }, run, record)
+  return hall(ui, run, record)
 }
 
 // ── 军情：挑一路敌人 ─────────────────────────────────────────────
@@ -1200,7 +1194,6 @@ function endView() {
 // ── 画 ───────────────────────────────────────────────────────────
 function screen() {
   pointer = null
-  if (Z.active()) return Z.view()
   if (!run || ui.title) return title()
   if (run.phase === 'intel') return intelView()
   if (run.phase === 'prep') return prepView()
@@ -1209,21 +1202,14 @@ function screen() {
   return endView()
 }
 function render() {
-  const world = Z.active()
-  app.dataset.scene = world
-    ? Z.scene()
-    : ui.title
-      ? 'hall'
-      : run?.phase === 'result'
-        ? 'battle'
-        : run?.phase || 'hall'
+  app.dataset.scene = ui.title ? 'hall' : run?.phase === 'result' ? 'battle' : run?.phase || 'hall'
   const focus = document.activeElement?.dataset?.k
   // 到过的最远一战：军师按这个决定哪些东西可以拿出来了
   if (run && !ui.title && run.battle > guide.level) {
     guide.level = run.battle
     saveGuide()
   }
-  app.innerHTML = `${sprite}${bar()}<main class="page">${screen()}</main><div id="sheet">${world ? Z.sheet() : sheetHtml()}</div>`
+  app.innerHTML = `${sprite}${bar()}<main class="page">${screen()}</main><div id="sheet">${sheetHtml()}</div>`
   ui.flip = null
   // 招募与换位反馈暂用提示栏，随后恢复下一条指引，不把牌桌向上挤。
   const feedback = app.querySelector('.prep + .dock .msg')
@@ -1236,8 +1222,7 @@ function render() {
     el.classList.add('deal')
   }
   if (focus) app.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true })
-  if (world) Z.after()
-  else if (run && !ui.title && run.phase === 'result') startReplay()
+  if (run && !ui.title && run.phase === 'result') startReplay()
   const lit = app.querySelector('.pulse')
   if (lit) reveal(lit)
 }
@@ -1297,25 +1282,14 @@ function start(data) {
   if (run?.campaign) ui.story = run.campaign
   if (remember(record, run)) store.set('jzlz.record', record)
   guide = { ...G.fresh(), ...(data.guide ?? store.get('jzlz.guide')) }
-  ui.speed = store.get('jzlz.speed') || 2
-  Z.init(
-    {
-      app,
-      store,
-      speed: () => ui.speed,
-      setSpeed: (n) => store.set('jzlz.speed', (ui.speed = n)),
-    },
-    data.world,
-  )
-  // 打开先看到哪一页：演武打到一半回演武，只有征战的存档回征战，不然是沙盘
   if (run?.drill) ui.mode = 'drill'
-  else if (run && !Z.snapshot().state) ui.mode = 'story'
+  ui.speed = store.get('jzlz.speed') || 2
   ui.title = data.title ?? true
   if (!run) ui.title = true
   if (run?.phase === 'result') ui.watched = true
   render()
 }
 // 发布成在线页面以后，更新版本时把这一局带过去，不打断正在玩的人。
-window.claude?.hot?.snapshot?.(() => ({ run, title: ui.title, guide, world: Z.snapshot() }))
+window.claude?.hot?.snapshot?.(() => ({ run, title: ui.title, guide }))
 if (window.claude?.hot?.ready) window.claude.hot.ready(start)
 else start(window.claude?.hot?.data ?? {})
