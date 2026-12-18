@@ -1,8 +1,0 @@
-{
-  "name": "dianjing-prototype",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "check": "node solve.js && node --test rules.check.js"
-  }
-}
