@@ -21,7 +21,24 @@ export function remember(record, run) {
   }
   return changed
 }
-const cleared = (r, key, lord) => r.flags[key + '-' + lord]
+const keyOf = (chapter, lord) => chapter + '-' + lord
+const cleared = (r, chapter, lord) =>
+  chapter === 'drill' ? r.drills[lord] : r.flags[keyOf(chapter, lord)]
+export function award(record, run) {
+  if (run.phase !== 'won') return
+  const chapter = run.drill ? 'drill' : run.campaign || 'dong'
+  const key = keyOf(chapter, run.lord)
+  if (run.drill) record.drills[run.lord] = true
+  else record.flags[key] = true
+  if (run.adoptions === 0) {
+    record.personal ??= {}
+    record.personal[key] = true
+  }
+}
+export function seal(personal, earned = true) {
+  const name = personal ? '亲征' : '通关'
+  return `<span class="medal ${personal ? 'personal' : ''} ${earned ? 'earned' : ''}" aria-label="${name}${earned ? '已点亮' : '未点亮'}">${name}</span>`
+}
 export function hall(ui, run, r) {
   const mode = ui.mode,
     story = campaigns[ui.story]
@@ -55,19 +72,21 @@ export function hall(ui, run, r) {
         d = drills[key]
       const drill = mode === 'drill'
       const act = drill ? 'drill' : 'lord'
-      const finished = drill ? r.drills[key] : cleared(r, ui.story, key)
+      const chapter = drill ? 'drill' : ui.story
+      const finished = cleared(r, chapter, key)
+      const personal = r.personal?.[keyOf(chapter, key)]
       return `<div class="lord f-${g.faction}" data-act="${act}" data-arg="${key}">
     ${card({ key, star: 1 }, { act, arg: key, k: act + '-' + key, chief: true })}
     <b>${drill ? d.title : factionNames[g.faction] + ' · ' + dynasties[key][0]}</b>
     <p>${drill ? d.hint : dynasties[key][1]}</p>
-    ${finished ? '<em class="badge">已通关</em>' : key === 'liubei' && !drill && !r.runs ? '<em class="badge new">初战推荐</em>' : ''}
+    ${finished ? `<div class="obtained">${seal(false)}${personal ? seal(true) : ''}</div>` : key === 'liubei' && !drill && !r.runs ? '<em class="badge new">初战推荐</em>' : ''}
   </div>`
     })
     .join('')
   let content
   if (mode === 'album') content = album(ui, r)
   else if (mode === 'drill')
-    content = `<h2 class="ribbon">三军演武</h2><p class="synopsis">固定阵容，只靠换位破敌。胜利点亮印记，可反复挑战。</p><div class="lords">${choices}</div><p class="hint">演武独立进行，保留征战存档。</p>`
+    content = `<h2 class="ribbon">三军演武</h2><p class="synopsis">固定五人，换位破阵。不采纳建议获胜另得亲征印。</p><div class="lords">${choices}</div><p class="hint">演武独立进行，保留征战存档。</p>`
   else
     content = `${resume}${campaign}<h2 class="ribbon">点将出征</h2><div class="lords">${choices}</div><p class="hint">点选主公开启九战　·　战前布阵，自动交锋</p>`
   return `<div class="hall ${mode}">${top}<div class="hall-body">${content}</div></div>`
@@ -75,7 +94,28 @@ export function hall(ui, run, r) {
 function album(ui, r) {
   const list = register.filter((k) => !ui.group || generals[k].faction === ui.group)
   const total = Object.keys(r.flags).length + Object.keys(r.drills).length
-  return `<h2 class="ribbon">武将图鉴</h2>
+  const self = Object.keys(r.personal || {}).length
+  const tabs = `<div class="book-tabs">
+  <button data-act="book" data-arg="heroes" aria-pressed="${!ui.honors}">武将图鉴</button>
+  <button data-act="book" data-arg="honors" aria-pressed="${!!ui.honors}">征战印记 <small>${total}/12</small></button>
+  </div>`
+  if (ui.honors) {
+    const rows = [...Object.keys(campaigns), 'drill']
+      .map(
+        (id) => `<tr><th scope="row">${campaigns[id]?.name || '三军演武'}</th>
+      ${order.map((l) => `<td><div>${seal(false, !!cleared(r, id, l))}${seal(true, !!r.personal?.[keyOf(id, l)])}</div></td>`).join('')}</tr>`,
+      )
+      .join('')
+    return (
+      tabs +
+      `<div class="seal-counter">${seal(false)} <b>${total}/12</b>${seal(true)} <b>${self}/12</b></div>
+      <table class="honors"><thead><tr><th>战役</th>${order.map((l) => `<th scope="col">${generals[l].name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+      <p class="seal-rule">每场战役按主公记印，演武按势力记印。<br>获胜点亮通关印，全程没采纳军师换位，另得亲征印。查看建议和快速成阵不影响资格。已得印记不会消失。</p>`
+    )
+  }
+  return (
+    tabs +
+    `
  <p class="synopsis">征战中获得武将后点亮，本机记录最高星级。点牌看绝技。</p>
  <div class="filters">${Object.entries({ '': '全', ...factionNames })
    .map(
@@ -83,7 +123,6 @@ function album(ui, r) {
        `<button data-act="group" data-arg="${id}" aria-pressed="${ui.group === id}">${name}</button>`,
    )
    .join('')}</div>
- <div class="album-grid">${list.map((k) => `<div class="${r.album[k] ? 'found' : 'missing'}">${card({ key: k, star: r.album[k] || 1 }, { act: 'peek', arg: k + ':' + (r.album[k] || 1), k: 'album-' + k })}<small>${r.album[k] ? stars(r.album[k]) : '未收录'}</small></div>`).join('')}</div>
- <h2 class="ribbon">征战印记　${total}/12</h2>
- ${[...Object.keys(campaigns), 'drill'].map((id) => `<div class="honors"><b>${campaigns[id]?.name || '三军演武'}</b>${order.map((l) => `<span class="${(id === 'drill' ? r.drills[l] : cleared(r, id, l)) ? 'lit' : ''}">${generals[l].name}</span>`).join('')}</div>`).join('')}`
+ <div class="album-grid">${list.map((k) => `<div class="${r.album[k] ? 'found' : 'missing'}">${card({ key: k, star: r.album[k] || 1 }, { act: 'peek', arg: k + ':' + (r.album[k] || 1), k: 'album-' + k })}<small>${r.album[k] ? stars(r.album[k]) : '未收录'}</small></div>`).join('')}</div>`
+  )
 }

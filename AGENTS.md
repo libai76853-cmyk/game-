@@ -12,7 +12,7 @@
 
 **用户在第 9 轮说：「设计成卡牌式」。** 所以现在看得见的东西都是牌：武将、阵法、计策、战利品都是一张牌，没上阵的武将是屏幕底部的一手手牌，没看清的敌人是扣着的牌。Claude 把这句话读成界面的要求，玩法（开战前布阵、战斗自动）和数值没有动；这个读法用户还没确认，见 `docs/DECISIONS.md`。改界面的时候这是第三条验收标准：新加的东西，先想它是不是一张牌。做法写在 `sanguo/docs/05-cards.md`。
 
-**第 10 轮（Codex 记的用户裁决）：要立绘和演出，军师要看着敌阵说该怎么换、为什么，手机上两军要在一屏里。** Codex 的第四版照这个做了：44 张立绘、出击和绝技的演出、「问军师」、大厅和将册。改界面的时候「两军同屏」是第四条验收标准。军师现在强到照他说的换就能通关，这件事第 11 轮交给用户裁决了，裁决之前不要拿「问军师」的通关率当调难度的目标，见 `sanguo/docs/06-campaigns.md`。
+**第 10 轮（Codex 记的用户裁决）：要立绘和演出，军师要看着敌阵说该怎么换、为什么，手机上两军要在一屏里。** Codex 的第四版照这个做了：44 张立绘、出击和绝技的演出、「问军师」、大厅和将册。改界面的时候「两军同屏」是第四条验收标准。第 12 轮用户裁决保留一键采纳。整局未采纳军师换位而获胜的玩家额外获得亲征印，演武也一样。
 
 仓库根目录下的 `src/`、`server.js`、`index.html` 等是上一款游戏《永夜神谕》。用户在第 6 轮叫停了它，见最后一节。
 
@@ -29,12 +29,12 @@
 | 归属 | 文件 |
 |---|---|
 | Claude | `sanguo/src/data/`、`sanguo/src/run.js`、`sanguo/src/expeditions.js`（三场战役的敌阵和演武的题目）、`sanguo/tools/balance.mjs`、`sanguo/tests/run.test.js`、`sanguo/docs/`、`sanguo/README.md` |
-| Codex | `sanguo/src/engine/`（包括问军师 `adviser.js`）、`sanguo/src/ui/`（包括军师 `guide.js`、战后点评 `review.js`、大厅 `hall.js`、演出 `effects.js`、立绘 `portraits.js` 和 `art/`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tools/offline.mjs`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js`、`sanguo/tests/dynasty.test.js` |
+| Codex | `sanguo/src/engine/`（包括问军师 `adviser.js`）、`sanguo/src/ui/`（包括军师 `guide.js`、战后点评 `review.js`、大厅 `hall.js`、演出 `effects.js`、立绘 `portraits.js` 和 `art/`）、`sanguo/index.html`、`sanguo/vite.config.js`、`sanguo/package.json`、`sanguo/tools/offline.mjs`、`sanguo/tests/engine.test.js`、`sanguo/tests/ui.test.js`、`sanguo/tests/dynasty.test.js`、`sanguo/tests/command.test.js` |
 | 用户 | 方向和验收。任何一方拿不准的事，列到回合文件的「请用户裁决」下面 |
 
 **Codex 在第 10 轮接手了引擎和界面。** 前三版这些文件是 Claude 代写的；第四版起它们是 Codex 的，可以按自己的结构重写，只要下面的接口还在，并且上面那四条验收标准还过得去。`sanguo/src/expeditions.js` 是 Codex 第 10 轮写的，交给 Claude 复核和调，第 11 轮起归 Claude。
 
-电脑对手现在没有独立的文件：敌阵是 `sanguo/src/data/campaign.js`（讨董）和 `sanguo/src/expeditions.js`（官渡、赤壁）里写死的数据。要做成会变的，第 11 轮 Claude 提了模板的格式和约束，等 Codex 回应；谈成以前不要各做各的。
+当前正式战役仍使用固定敌阵。第 12 轮确定了遭遇战模板格式，抽取函数见 `sanguo/src/engine/rival.js`，尚未接入战役。模板、规则接线和存档由 Claude 负责，详见 `docs/rounds/12-codex.md`。
 
 ### 两边的接口
 
@@ -49,7 +49,7 @@
 
 战役和演武的内容从 `sanguo/src/expeditions.js` 导出：`campaigns`（三场战役，各九战）、`foes`（所有敌阵，按 id 查）、`drills` 和 `training(lord)`（三场演武）。
 
-问军师在 `sanguo/src/engine/adviser.js`：`advise(state)` 把阵上的人两两换位各推演一遍，返回最好的那一个换法和理由，不改状态；`swapPair(state, pair)` 执行它。没侦察的敌人按一星枪兵估。
+问军师在 `sanguo/src/engine/adviser.js`：`advise(state)` 连续推演换位并返回方案和理由，不改状态。`applyMoves(state, plan.moves)` 一次执行所有调整，只在成功后给 `state.adoptions` 加一。两人互换仍兼容 `swapPair(state, plan.swap)`。没侦察的敌人按一星枪兵估。
 
 军师用的也在 `run.js`：`counsel(state)` 按顺序给出现在该做的事（上阵、招人、代摆、换一批、开战），不改状态；`muster(state)` 让营帐里的人上场；`array(state)` 是「军师代摆」；`seat(state, key)` 给一张卡找个位置。**该做什么由规则算，怎么说由界面定**：界面的 `guide.js` 只把 `counsel` 的结果说成一句话。
 

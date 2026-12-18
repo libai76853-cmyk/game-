@@ -14,7 +14,7 @@ import { generals, pool, lords } from '../src/data/generals.js'
 import { formations } from '../src/data/formations.js'
 import { campaigns, foes as encounters } from '../src/expeditions.js'
 import { economy } from '../src/data/campaign.js'
-import { advise, swapPair } from '../src/engine/adviser.js'
+import { advise, applyMoves } from '../src/engine/adviser.js'
 
 const args = process.argv.slice(2)
 const campaign = args.find((a) => a.startsWith('--campaign='))?.slice(11) || 'dong'
@@ -238,7 +238,7 @@ function prepGuided(state) {
     else if (c.kind === 'refresh') R.refresh(state)
   }
 }
-// 问军师：先照军师说的做完（和「跟军师」一样），然后点「问军师」，他说换就换，一直问到他说不用换。
+// 问军师：先照军师说的做完（和「跟军师」一样），然后点「问军师」，每仗最多问一次并采纳整套站位。
 // 关隘前要是有暗牌、手里又有探马，先派一个。这是「把新军师的话全听了」的玩家，用来量问军师把难度改了多少。
 const asked = { asks: 0, swaps: 0, flips: 0, small: 0, lordUp: 0 }
 function prepAsked(state) {
@@ -247,22 +247,15 @@ function prepAsked(state) {
   if (askAt === 'gates' && !gate) return
   if (gate && !state.scouted[state.foe]) R.scout(state, state.foe)
   const lord = state.roster.find((u) => u.key === state.lord)
-  for (let i = 0; i < 8; i++) {
-    const plan = advise(state)
-    asked.asks++
-    if (!plan?.swap) return
-    if (adopt === 'flips' && !plan.benefit.includes('由败转胜')) return
-    const was = lord.cell
-    if (!swapPair(state, plan.swap)) return
-    asked.swaps++
-    if (plan.benefit.includes('由败转胜')) asked.flips++
-    else {
-      // 军师自己报的好处：我方剩余兵力（或敌方剩余兵力）差了几个百分点
-      const [from, to] = [...plan.benefit.matchAll(/([\d.]+)%/g)].map((m) => +m[1])
-      if (Math.abs(to - from) < 3) asked.small++
-    }
-    if (was >= 3 && lord.cell < 3) asked.lordUp++
-  }
+  const plan = advise(state)
+  asked.asks++
+  if (!plan?.moves.length || (adopt === 'flips' && !plan.flip)) return
+  const was = lord.cell
+  if (!applyMoves(state, plan.moves)) return
+  asked.swaps++
+  if (plan.flip) asked.flips++
+  else if (plan.gain < 3) asked.small++
+  if (was >= 3 && lord.cell < 3) asked.lordUp++
 }
 // 新手：只学会了招人和开战。营帐里有人就让他上；招贤馆从左到右，买得起就买，
 // 买来的人自己找位置站；不换一批、不遣散、不挪位置、不换阵法和计策，也不理军师的建议。
@@ -357,7 +350,7 @@ function play(lord, seed, level, log) {
 function runs(n = 60) {
   console.log(`\n── 整场战役（每位主公每种玩家 ${n} 局，种子 1 到 ${n}）──`)
   console.log(
-    '新手：买得起就买，买来的人自己站，别的都不动。跟军师：界面上军师说什么就做什么。\n问军师：跟军师做完以后再点「问军师」，他说换位就换，问到他说不用换为止；关隘前有探马就派。' +
+    '新手：买得起就买，买来的人自己站，别的都不动。跟军师：界面上军师说什么就做什么。\n问军师：跟军师做完以后再点「问军师」，每仗最多问一次并采纳整套站位。关隘前有探马就派。' +
       (askAt === 'gates' ? '这一次只在关隘前问。' : '') +
       (adopt === 'flips' ? '这一次只听「由败转胜」的建议。' : '') +
       '\n老实人：会挑卡，不看对面，按兵种站位，摆得出阵就摆。明白人：看全对面，试过站法和计策再打。',
@@ -403,7 +396,7 @@ function runs(n = 60) {
       )
     }
   console.log(
-    `\n「问军师」那位玩家一共问了 ${asked.asks} 次，军师建议换位 ${asked.swaps} 次：` +
+    `\n「问军师」那位玩家一共问了 ${asked.asks} 次，采纳整套站位 ${asked.swaps} 次：` +
       `其中由败转胜 ${asked.flips} 次；好处不到 3 个百分点的 ${asked.small} 次；把主公从中后排换到前排的 ${asked.lordUp} 次。`,
   )
   console.log('\n每一路敌军：胜率（新手 / 跟军师 / 问军师 / 老实人 / 明白人）和平均回合数')

@@ -24,6 +24,7 @@ export function newRun(lord, seed = 1, campaign = 'dong') {
     grain: economy.grain,
     scouts: economy.scouts,
     battle: 0,
+    adoptions: 0, // 本局采纳军师换位的次数。旧局缺少此字段，不能推断为零。
     phase: 'intel',
     roster: [],
     nextId: 1,

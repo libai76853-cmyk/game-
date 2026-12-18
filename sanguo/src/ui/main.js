@@ -6,8 +6,8 @@
 // 第一次玩的人由军师一步一步带（见 guide.js），没教到的东西先不显示。
 import './style.css'
 import './dynasty.css'
-import { hall, remember } from './hall.js'
-import { advise, swapPair } from '../engine/adviser.js'
+import { hall, remember, award, seal } from './hall.js'
+import { advise, applyMoves } from '../engine/adviser.js'
 import { foes as encounters, drills, campaigns } from '../expeditions.js'
 import * as R from '../run.js'
 import { fight, formed, synergies } from '../engine/battle.js'
@@ -17,6 +17,7 @@ import { factions, bonds } from '../data/bonds.js'
 import { stratagems } from '../data/stratagems.js'
 import { economy } from '../data/campaign.js'
 import { card, itemCard, itemName, sprite, board, lanes, info, brief, stars, esc } from './view.js'
+import { portrait } from './portraits.js'
 import { createReplay } from './replay.js'
 import * as G from './guide.js'
 import { debrief } from './review.js'
@@ -53,6 +54,7 @@ const ui = {
   mode: 'story',
   story: 'dong',
   group: '',
+  honors: false,
   collapsed: false,
   sel: null,
   tab: 'shop',
@@ -113,6 +115,12 @@ const actions = {
   story(key) {
     ui.story = key
   },
+  book(tab) {
+    if (!ui.title) leaveRun()
+    ui.mode = 'album'
+    ui.honors = tab === 'honors'
+    scrollTo(0, 0)
+  },
   group(key) {
     ui.group = key
   },
@@ -146,7 +154,8 @@ const actions = {
   },
   adopt() {
     const p = ui.sheet.plan
-    if (swapPair(run, p.swap)) tell('已换位 · ' + p.path)
+    if (applyMoves(run, p.moves)) tell(p.swap ? '已换位 · ' + p.path : p.path)
+    else tell('阵容已有变化，请重新推演。')
     ui.sheet = null
     ui.sel = null
   },
@@ -368,13 +377,12 @@ const actions = {
     stopReplay()
     R.proceed(run)
     ui.watched = false
-    if (finished() && run.drill) {
-      if (run.phase === 'won') record.drills[run.lord] = true
-      store.set('jzlz.record', record)
-    } else if (finished()) {
-      if (run.phase === 'won') record.flags[(run.campaign || 'dong') + '-' + run.lord] = true
-      record.runs++
-      if (run.phase === 'won') record.wins[run.lord] = (record.wins[run.lord] || 0) + 1
+    if (finished()) {
+      award(record, run)
+      if (!run.drill) {
+        record.runs++
+        if (run.phase === 'won') record.wins[run.lord] = (record.wins[run.lord] || 0) + 1
+      }
       store.set('jzlz.record', record)
     }
     scrollTo(0, 0)
@@ -542,26 +550,60 @@ function helpBody() {
     <h3 class="h3">一局</h3>
     <p class="fine">九场仗。输一场扣一点军心，三点扣完就败。关隘必须打赢才能过。每仗打完发军粮，存着的军粮还会多生一点。</p>
     <p class="fine">演武固定五人，只能调整位置，过关后在将册留下印记。</p>
+    <p class="fine">征战整局或单场演武获胜可得通关印。全程不采纳军师换位，还可获得亲征印。只看建议、手动换位、快速成阵均不影响。</p>
     <p class="fine">整军时点「问军师」，可以先看换位原因，再决定是否采纳。探马能查明暗牌和计策。</p>
     <div class="sheet-acts" ${run?.drill ? 'hidden' : ''}>
       <button class="btn small" data-act="reguide" data-k="reguide">从头再教一遍</button>
       ${guide.off ? '' : '<button class="btn small ghost" data-act="noguide" data-k="noguide2">不用教了</button>'}
     </div>`
 }
+function counselSheet(p) {
+  const moves = p.moves
+  const optional = p.winning && moves.length
+  const status = p.winning
+    ? p.complete
+      ? '此阵可胜'
+      : '按现有军情推演占优'
+    : p.flip
+      ? '换位有望翻盘'
+      : moves.length
+        ? '调整后仍有风险'
+        : '暂不换位'
+  let preview = ''
+  if (p.swap) {
+    preview = `<div class="exchange">${card(byId(moves[0].id))}<span>⇄</span>${card(byId(moves[1].id))}</div><p class="route">${p.path}</p>`
+  } else if (moves.length) {
+    preview = `<ol class="march">${moves
+      .map((m) => {
+        const u = byId(m.id)
+        return `<li><span class="mini-face">${portrait(u.key)}</span><b>${generals[u.key].name}</b><span>${cellName(m.cell)}</span><i>→</i><strong>${cellName(m.to)}</strong></li>`
+      })
+      .join('')}</ol>`
+  }
+  return `<div class="advice">
+    <p class="eyebrow">军师 · ${p.complete ? '已探明敌阵' : '军情不全'}</p>
+    <h2 class="h2">${status}</h2>
+    ${moves.length ? `<p class="plan-title">${optional ? '可选 · ' : ''}${p.title}</p>` : ''}
+    ${preview}
+    <p class="reason">${p.why}${p.benefit || ''}</p>
+    ${p.complete ? '' : `<p class="fine">${p.masked ? '暗牌按一星枪卒估算，' : ''}未计入敌方计策。探明后可重新推演。</p>`}
+    ${
+      run.adoptions === 0
+        ? `<p class="qualification">${seal(true)}${moves.length ? '采纳后，本局只能获得通关印。' : '本局仍可获得亲征印。'}</p>`
+        : run.adoptions == null
+          ? '<p class="fine">旧局未记录采纳次数，亲征印从新局开始计算。</p>'
+          : `<p class="fine">本局已采纳 ${run.adoptions} 次，下局可再挑战亲征。</p>`
+    }
+    ${moves.length ? `<button class="btn ${optional ? 'gold' : 'primary'}" data-act="adopt">${p.swap ? '采纳换位' : '采纳整套站位'}</button>` : ''}
+    </div>`
+}
+
 function sheetHtml() {
   const s = ui.sheet
   if (!s) return ''
-  const p = s.plan
   const body =
     s.kind === 'counsel'
-      ? `<div class="advice">
-    <p class="eyebrow">军师 · ${p.complete ? '已探明敌阵' : '依现有军情估算'}</p>
-    <h2 class="h2">${p.title || '保持站位'}</h2>
-    ${p.swap ? `<div class="exchange">${card(byId(p.swap[0].id))}<span>⇄</span>${card(byId(p.swap[1].id))}</div><p>${p.path}</p>` : ''}
-    <p class="reason">${p.why}${p.benefit || ''}</p>
-    ${p.complete ? '' : `<p class="fine">${p.masked ? '暗牌按一星枪卒估算，' : ''}未计入敌方暗藏的计策。探明敌阵后可重新推演。</p>`}
-    ${p.swap ? '<button class="btn primary" data-act="adopt">采纳换位</button>' : ''}
-    </div>`
+      ? counselSheet(s.plan)
       : s.kind === 'replace'
         ? `<h2 class="h2">另起一局？</h2><p>当前战役进度会被替换，武将图鉴和印记保留。</p><button class="btn primary" data-act="launch" data-arg="${s.key}">开始新战役</button>`
         : s.kind === 'help'
@@ -569,7 +611,7 @@ function sheetHtml() {
           : s.kind === 'info'
             ? info(s.key, s.star)
             : `<div class="info"><div class="info-head"><span class="nm">${s.name}</span><span class="meta">${s.meta}</span></div><p class="rule">${s.text}</p></div>`
-  return `<div class="sheet-wrap" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${s.kind === 'help' ? '怎么玩' : '说明'}">${body}<button class="btn sheet-close" data-act="close" data-k="close">关上</button></div></div>`
+  return `<div class="sheet-wrap" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${s.kind === 'help' ? '怎么玩' : '说明'}">${body}<button class="btn sheet-close" data-act="close" data-k="close">${s.kind === 'counsel' && s.plan.moves.length ? '保持原位' : '关上'}</button></div></div>`
 }
 function drawSheet() {
   const box = app.querySelector('#sheet')
@@ -998,6 +1040,7 @@ function verdict(result) {
     fielded: L.mine.units.length,
     command: economy.command[run.battle],
     grain: run.drill ? 0 : run.grain,
+    drill: run.drill,
   })
   if (!L.win && !run.drill)
     lines.unshift(
@@ -1136,6 +1179,12 @@ function endView() {
             ? `九战 ${run.wins} 胜 ${run.losses} 负。${R.campaignOf(run).end}`
             : `止步于第 ${run.battle + 1} 战，${encounters[run.last.foe].name}面前。${run.wins} 胜 ${run.losses} 负。`
       }</p>
+      ${
+        won
+          ? `<button class="rewards" data-act="book" data-arg="honors">${seal(false)}${run.adoptions === 0 ? seal(true) : ''}<span>查看印记 ›</span></button>
+      ${run.adoptions === 0 ? '' : '<p class="fine">新开一局，全程不采纳军师换位，获胜可得亲征印。</p>'}`
+          : ''
+      }
       <div class="final" data-deal="final|${run.battle}">${team}</div>
       ${run.drill ? `<button class="btn primary big" data-act="drill" data-arg="${run.lord}">重试演武</button>` : ''}
 <button class="btn big" data-act="again" data-k="again">返回大厅</button>
