@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#101c1b">
+<title>山河弈 · 荆襄烽火</title>
+<link rel="stylesheet" href="src/ui.css">
+</head>
+<body>
+<main id="game">
+  <canvas id="map" aria-label="南阳沙盘，可拖动缩放，点选地块出征"></canvas>
+  <div class="shade"></div>
+  <section id="hud"></section>
+  <div id="veil"></div>
+  <aside id="panel"></aside>
+  <section id="fight"></section>
+  <div id="toast" role="status"></div>
+  <div id="loading"><b>山河弈</b><small>荆 襄 烽 火</small></div>
+</main>
+<script type="module" src="src/app.mjs"></script>
+</body>
+</html>
