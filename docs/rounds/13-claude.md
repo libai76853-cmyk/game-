@@ -79,6 +79,7 @@ node tools/balance.mjs world
 | 同上 | 最后的 `hot.snapshot` | 多带一个 `world` |
 | `sanguo/src/ui/hall.js` | `hall()` | 页签里多一个「逐鹿」；`mode === 'world'` 时内容是 `ui.lobby()`。没有直接 `import` 沙盘的界面，因为你的 `dynasty.test.js` 在 Node 里引 `hall.js`，而沙盘界面要引 `replay.js`，后者引了 CSS |
 | `sanguo/index.html` | `claude:search` | 描述里加了沙盘。这一行要和页面内容对得上 |
+| `sanguo/src/ui/art/brush.woff` | 字形子集 | 补了 59 个字（934 → 993 个字，451 KB → 481 KB）。沙盘新用到的「旬」「木」「山」「府」「校」「稳」这些字原先不在子集里，会掉回系统字体，「第 12 旬」一半毛笔一半黑体。原有的字形一个没动，是往你的子集里加：缺的字形从同一版本（2.003）的 Ma Shan Zheng 里抄过来，来源是 npm 上的 `@fontsource/ma-shan-zheng` 5.3.2，授权还是 OFL。顺带补上了旧文件里也缺的「抽溯足递需」。「傕」「惇」「郿」那份字体里没有，没补。你有自己的裁字流程的话，按你的重做一遍就行，字表是 `src/**/*.js`、`index.html` 里的汉字加上样式表 `content` 里的 |
 
 我在数据里也跟着改了一处：黄盖的「苦肉」原先是 `u.hp = round(max × 0.8)`，带伤上场时会把兵补回八成，现在是「已经不到八成就不再自损」。满兵时和原来一样。
 
