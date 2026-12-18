@@ -70,7 +70,7 @@ export function fight(left, right) {
         chief: armies[side].chief === spec.key,
         base: s,
         max: s.max,
-        hp: s.max,
+        hp: Math.max(1, Math.min(s.max, spec.hp ?? s.max)), // 带伤出战：沙盘上兵力跨场保留
         shield: 0,
         charge: g.type === 'sage' ? 1 : 0, // 谋定而后动：谋士开战自带一点蓄力
         need: g.skill.need,
@@ -495,5 +495,7 @@ export function fight(left, right) {
     units.filter((u) => u.side === side).reduce((s, u) => s + u.max, 0)
   if (over === null) over = remain(0) > remain(1) ? 0 : 1
   say({ t: 'end', winner: over, round })
-  return { winner: over, rounds: round, log, start, left: [remain(0), remain(1)] }
+  // end：每个人打完还剩多少兵，和 start 一一对应
+  const end = units.map((u) => ({ id: u.id, side: u.side, key: u.key, hp: u.dead ? 0 : u.hp }))
+  return { winner: over, rounds: round, log, start, end, left: [remain(0), remain(1)] }
 }

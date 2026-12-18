@@ -26,7 +26,7 @@ const calm =
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const gauge = (u) =>
-  `<span class="hpn">${u.hp}</span><span class="hp"><i style="width:100%"></i><b style="width:0"></b></span><span class="pips">${'<i></i>'.repeat(u.need)}</span><span class="tags"></span>`
+  `<span class="hpn">${u.hp}</span><span class="hp"><i style="width:${Math.round((u.hp / u.max) * 100)}%"></i><b style="width:0"></b></span><span class="pips">${'<i></i>'.repeat(u.need)}</span><span class="tags"></span>`
 
 // el：{ mine, foe, round, tick, log } 五个容器。返回一个控制器。
 // onStep(e, who)：每放完一条记录叫一次。它返回一个 Promise 的话，回放等它完了再往下放

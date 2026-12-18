@@ -426,11 +426,14 @@ export const generals = {
       text: '开战自损两成兵力，全体友军第一次绝技伤害 +20%',
       make: (b, u) => ({
         start() {
-          u.hp = Math.round(u.max * 0.8)
+          // 带伤出战时已经不足八成，就不再自损
+          const was = u.hp
+          u.hp = Math.min(was, Math.round(u.max * 0.8))
+          if (u.hp === was) return
           b.say({
             t: 'hit',
             dst: u.id,
-            n: u.max - u.hp,
+            n: was - u.hp,
             hp: u.hp,
             shield: 0,
             kind: 'wu',
